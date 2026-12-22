@@ -6,23 +6,28 @@ import { start } from "workflow/api";
 import { z } from "zod";
 import { recordStart, reviewOpportunity } from "../lib/db";
 import { configuredBoard } from "../lib/greenhouse";
-import { scoutGreenhouse } from "../workflows/scout";
+import { scoutSource, sourceToken, type ScoutTarget } from "../workflows/scout";
 
 export async function scoutNow() {
   const board = configuredBoard();
-  if (!board) return;
+  const targets: ScoutTarget[] = [{ source: "hacker-news" }];
+  if (board) targets.push({ source: "greenhouse", board });
 
+  await Promise.all(targets.map(startScout));
+  refresh();
+}
+
+async function startScout(target: ScoutTarget) {
   const id = randomUUID();
   let workflowRunId: string | null = null;
   try {
-    const run = await start(scoutGreenhouse, [id, board]);
+    const run = await start(scoutSource, [id, target]);
     workflowRunId = run.runId;
   } catch (error) {
     console.error("Could not start scouting workflow", error);
   }
 
-  await recordStart(id, board.token, workflowRunId);
-  refresh();
+  await recordStart(id, target.source, sourceToken(target), workflowRunId);
 }
 
 const reviewDecision = z.enum(["saved", "dismissed", "later"]);

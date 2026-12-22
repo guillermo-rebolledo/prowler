@@ -1,6 +1,6 @@
 import { Pool, type PoolClient } from "pg";
 import type { FitAssessment, MatchingContext } from "./fit";
-import type { GreenhouseOutcome, GreenhousePosting } from "./greenhouse";
+import { employerListingUrl, type SourceOutcome, type SourcePosting } from "./posting";
 import { searchPreferences, type SearchPreferences } from "./preferences";
 import type { ProfileFactInput, ProfileSource } from "./profile";
 
@@ -17,7 +17,10 @@ function database() {
   });
 }
 
+export type ScoutingSource = "greenhouse" | "hacker-news";
+
 export type ScoutingRun = {
+  source: ScoutingSource;
   id: string;
   board_token: string;
   status: "queued" | "running" | "succeeded" | "failed" | "superseded";
@@ -129,8 +132,11 @@ export async function savePreferences(preferences: SearchPreferences) {
 
 export async function listRuns() {
   const result = await database().query<ScoutingRun>(
-    `SELECT id, board_token, status, posting_count, failure, requested_at, assessment_pending
-     FROM scouting_runs ORDER BY requested_at DESC, id DESC LIMIT 10`,
+    `SELECT id, source, board_token, status, posting_count, failure, requested_at, assessment_pending
+     FROM (
+       SELECT *, row_number() OVER (PARTITION BY source ORDER BY requested_at DESC, id DESC) AS rank
+       FROM scouting_runs
+     ) recent WHERE rank <= 10 ORDER BY requested_at DESC, id DESC`,
   );
 
   return result.rows;
@@ -159,11 +165,14 @@ export async function listOpportunities(decision: "saved" | "later" | null) {
 }
 
 export async function getOpportunity(id: string) {
-  const result = await database().query<Opportunity>(
-    `SELECT ${opportunityColumns} FROM opportunities o
+  const result = await database().query<Opportunity & { hacker_news_urls: string[]; source: ScoutingSource }>(
+    `SELECT ${opportunityColumns}, p.source, ARRAY(
+       SELECT DISTINCT source_url FROM job_postings
+       WHERE opportunity_id = o.id AND source = 'hacker-news' ORDER BY source_url
+     ) AS hacker_news_urls FROM opportunities o
      ${primaryPosting}
      LEFT JOIN review_decisions r ON r.opportunity_id = o.id AND r.job_seeker_id = $1
-     WHERE o.id = $2`,
+     WHERE o.id = (SELECT coalesce(merged_into, id) FROM opportunities WHERE id = $2)`,
     [jobSeekerId, id],
   );
 
@@ -263,57 +272,68 @@ export async function markAssessmentFinished(id: string) {
 }
 
 export async function reviewOpportunity(id: string, decision: ReviewDecision) {
-  await database().query(
-    `INSERT INTO review_decisions (job_seeker_id, opportunity_id, decision)
-     SELECT $1, id, $3 FROM opportunities WHERE id = $2
-     ON CONFLICT (job_seeker_id, opportunity_id) DO UPDATE SET
-       decision = excluded.decision, decided_at = now()
-     WHERE review_decisions.decision <> excluded.decision`,
-    [jobSeekerId, id, decision],
-  );
+  const client = await database().connect();
+  try {
+    await client.query("BEGIN");
+    await client.query("SELECT pg_advisory_xact_lock(hashtext('scouting_postings'))");
+    await client.query(
+      `INSERT INTO review_decisions (job_seeker_id, opportunity_id, decision)
+       SELECT $1, coalesce(merged_into, id), $3 FROM opportunities WHERE id = $2
+       ON CONFLICT (job_seeker_id, opportunity_id) DO UPDATE SET
+         decision = excluded.decision, decided_at = now()
+       WHERE review_decisions.decision <> excluded.decision`,
+      [jobSeekerId, id, decision],
+    );
+    await client.query("COMMIT");
+  } catch (error) {
+    await client.query("ROLLBACK");
+    throw error;
+  } finally {
+    client.release();
+  }
 }
 
-export async function recordStart(id: string, boardToken: string, workflowRunId: string | null) {
+export async function recordStart(id: string, source: ScoutingSource, boardToken: string, workflowRunId: string | null) {
   await database().query(
-    `INSERT INTO scouting_runs (id, board_token, workflow_run_id, status, failure, finished_at)
-     VALUES ($1, $2, $3, CASE WHEN $3::text IS NULL THEN 'failed' ELSE 'queued' END,
+    `INSERT INTO scouting_runs (id, board_token, workflow_run_id, source, status, failure, finished_at)
+     VALUES ($1, $2, $3, $4, CASE WHEN $3::text IS NULL THEN 'failed' ELSE 'queued' END,
              CASE WHEN $3 IS NULL THEN 'The workflow could not start.' END,
              CASE WHEN $3 IS NULL THEN now() END)
      ON CONFLICT (id) DO NOTHING`,
-    [id, boardToken, workflowRunId],
+    [id, boardToken, workflowRunId, source],
   );
 }
 
-export async function beginRun(id: string, boardToken: string, workflowRunId: string) {
+export async function beginRun(id: string, source: ScoutingSource, boardToken: string, workflowRunId: string) {
   const result = await database().query(
-    `INSERT INTO scouting_runs (id, board_token, workflow_run_id, status)
-     VALUES ($1, $2, $3, 'running')
+    `INSERT INTO scouting_runs (id, board_token, workflow_run_id, source, status)
+     VALUES ($1, $2, $3, $4, 'running')
      ON CONFLICT (id) DO UPDATE
        SET status = 'running', workflow_run_id = excluded.workflow_run_id, failure = NULL, finished_at = NULL
      WHERE scouting_runs.status IN ('queued', 'running') OR scouting_runs.workflow_run_id IS NULL`,
-    [id, boardToken, workflowRunId],
+    [id, boardToken, workflowRunId, source],
   );
 
   return result.rowCount === 1;
 }
 
-export async function finishGreenhouseRun(id: string, boardToken: string, outcome: GreenhouseOutcome, match = false) {
+export async function finishScoutingRun(id: string, source: ScoutingSource, boardToken: string, outcome: SourceOutcome, match = false) {
   const client = await database().connect();
   try {
     await client.query("BEGIN");
 
-    // Serialize board updates so overlapping runs cannot reverse newer availability evidence.
-    await client.query("SELECT pg_advisory_xact_lock(hashtext($1))", [`greenhouse:${boardToken}`]);
+    // Serialize posting updates and review decisions with cross-source grouping.
+    await client.query("SELECT pg_advisory_xact_lock(hashtext('scouting_postings'))");
     const run = await client.query<{ status: string; superseded: boolean }>(
       `SELECT run.status, EXISTS (
          SELECT 1 FROM scouting_runs newer
-         WHERE newer.board_token = run.board_token
+         WHERE newer.source = run.source AND newer.board_token = run.board_token
            AND newer.source_checked_at >= $3::timestamptz
        ) AS superseded
        FROM scouting_runs run
-       WHERE run.id = $1 AND run.board_token = $2 AND run.status IN ('queued', 'running')
+       WHERE run.id = $1 AND run.board_token = $2 AND run.source = $4 AND run.status IN ('queued', 'running')
        FOR UPDATE OF run`,
-      [id, boardToken, outcome.checkedAt],
+      [id, boardToken, outcome.checkedAt, source],
     );
 
     const current = run.rows[0];
@@ -323,8 +343,11 @@ export async function finishGreenhouseRun(id: string, boardToken: string, outcom
       const failure = "failure" in outcome ? outcome.failure : null;
       const applied = current.status === "running" && !current.superseded;
       if (applied) {
-        if (postings) {
-          await upsertGreenhousePostings(client, boardToken, postings);
+        if (postings?.length) {
+          await upsertPostings(client, source, boardToken, postings);
+          await groupEmployerListings(client);
+        }
+        if (source === "greenhouse" && postings) {
           await client.query(
             `UPDATE job_postings
              SET availability = CASE WHEN source_posting_id = ANY($2::text[]) THEN 'open' ELSE 'closed' END
@@ -332,7 +355,7 @@ export async function finishGreenhouseRun(id: string, boardToken: string, outcom
                AND availability <> CASE WHEN source_posting_id = ANY($2::text[]) THEN 'open' ELSE 'closed' END`,
             [boardToken, postings.map(({ source_posting_id }) => source_posting_id)],
           );
-        } else {
+        } else if (source === "greenhouse") {
           await client.query(
             `UPDATE job_postings SET availability = 'needs_verification'
              WHERE source = 'greenhouse' AND source_board = $1 AND availability = 'open'`,
@@ -341,7 +364,7 @@ export async function finishGreenhouseRun(id: string, boardToken: string, outcom
         }
       }
 
-      assessmentPending = Boolean(applied && postings && match);
+      assessmentPending = Boolean(applied && postings && match && (source === "greenhouse" || postings.length));
       const status = current.superseded && current.status === "running" ? "superseded" : postings ? "succeeded" : "failed";
       await client.query(
         `UPDATE scouting_runs SET status = $2, posting_count = $3, failure = $4,
@@ -366,30 +389,30 @@ export async function finishGreenhouseRun(id: string, boardToken: string, outcom
   }
 }
 
-async function upsertGreenhousePostings(client: PoolClient, boardToken: string, postings: GreenhousePosting[]) {
+async function upsertPostings(client: PoolClient, source: ScoutingSource, boardToken: string, postings: SourcePosting[]) {
   await client.query(
     `WITH input AS (
        SELECT * FROM jsonb_to_recordset($2::jsonb) AS posting(
          source_posting_id text, source_url text, source_updated_at timestamptz, title text, location text,
-         description_html text, company_name text, company_website text
+         description_html text, company_name text, company_website text, employer_listing_url text
        )
      ), missing AS MATERIALIZED (
        SELECT input.source_posting_id, gen_random_uuid() AS opportunity_id
        FROM input LEFT JOIN job_postings p
-         ON p.source = 'greenhouse' AND p.source_board = $1 AND p.source_posting_id = input.source_posting_id
+         ON p.source = $3 AND p.source_board = $1 AND p.source_posting_id = input.source_posting_id
        WHERE p.id IS NULL
      ), created AS (
        INSERT INTO opportunities (id) SELECT opportunity_id FROM missing RETURNING id
      )
      INSERT INTO job_postings (
        opportunity_id, source, source_board, source_posting_id, source_url, source_updated_at, title,
-       location, description_html, company_name, company_website
+       location, description_html, company_name, company_website, employer_listing_url
      )
-     SELECT coalesce(created.id, p.opportunity_id), 'greenhouse', $1, input.source_posting_id,
+     SELECT coalesce(created.id, p.opportunity_id), $3, $1, input.source_posting_id,
             input.source_url, input.source_updated_at, input.title, input.location,
-            input.description_html, input.company_name, input.company_website
+            input.description_html, input.company_name, input.company_website, input.employer_listing_url
      FROM input LEFT JOIN job_postings p
-       ON p.source = 'greenhouse' AND p.source_board = $1 AND p.source_posting_id = input.source_posting_id
+       ON p.source = $3 AND p.source_board = $1 AND p.source_posting_id = input.source_posting_id
      LEFT JOIN missing m ON m.source_posting_id = input.source_posting_id
      LEFT JOIN created ON created.id = m.opportunity_id
      ON CONFLICT (source, source_board, source_posting_id) DO UPDATE SET
@@ -400,10 +423,63 @@ async function upsertGreenhousePostings(client: PoolClient, boardToken: string, 
        location = excluded.location,
        description_html = excluded.description_html,
        company_name = excluded.company_name,
-       company_website = excluded.company_website
+       company_website = excluded.company_website,
+       employer_listing_url = excluded.employer_listing_url
      WHERE job_postings.source_updated_at IS NULL
         OR excluded.source_updated_at IS NULL
         OR excluded.source_updated_at >= job_postings.source_updated_at`,
-    [boardToken, JSON.stringify(postings)],
+    [boardToken, JSON.stringify(postings), source],
   );
+}
+
+async function groupEmployerListings(client: PoolClient) {
+  const { rows: employerPostings } = await client.query<{
+    opportunity_id: string; source_url: string; source_board: string; source_posting_id: string;
+  }>("SELECT opportunity_id, source_url, source_board, source_posting_id FROM job_postings WHERE source = 'greenhouse'");
+  const listings = employerPostings.flatMap((posting) => [
+    { url: employerListingUrl(posting.source_url), opportunity_id: posting.opportunity_id },
+    { url: `https://job-boards.greenhouse.io/${posting.source_board.toLowerCase()}/jobs/${posting.source_posting_id}`, opportunity_id: posting.opportunity_id },
+  ]);
+  const { rows: groups } = await client.query<{ employer_id: string; hacker_news_ids: string[]; keep_id: string }>(
+    `WITH verified AS (
+       SELECT url, min(opportunity_id::text)::uuid AS opportunity_id
+       FROM jsonb_to_recordset($1::jsonb) AS listing(url text, opportunity_id uuid)
+       GROUP BY url HAVING count(DISTINCT opportunity_id) = 1
+     ), matches AS (
+       SELECT hn.opportunity_id AS hacker_news_id, v.opportunity_id AS employer_id
+       FROM verified v
+       JOIN job_postings hn ON hn.employer_listing_url = v.url AND hn.source = 'hacker-news'
+       WHERE hn.opportunity_id <> v.opportunity_id
+         AND NOT EXISTS (
+           SELECT 1 FROM job_postings p WHERE p.opportunity_id = hn.opportunity_id AND p.source = 'greenhouse'
+         )
+       GROUP BY hn.opportunity_id, v.opportunity_id
+     )
+     SELECT m.employer_id, array_agg(DISTINCT m.hacker_news_id) AS hacker_news_ids,
+       (array_agg(p.opportunity_id ORDER BY p.first_seen_at, p.opportunity_id))[1] AS keep_id
+     FROM matches m
+     JOIN job_postings p ON p.opportunity_id IN (m.employer_id, m.hacker_news_id)
+     GROUP BY m.employer_id`,
+    [JSON.stringify(listings)],
+  );
+
+  for (const { employer_id, hacker_news_ids, keep_id } of groups) {
+    const losers = [employer_id, ...hacker_news_ids].filter((id) => id !== keep_id);
+    await client.query("UPDATE job_postings SET opportunity_id = $1 WHERE opportunity_id = ANY($2::uuid[])", [keep_id, losers]);
+    // Keep the most recent explicit decision if both Opportunities were reviewed.
+    await client.query(
+      `INSERT INTO review_decisions (job_seeker_id, opportunity_id, decision, decided_at)
+       SELECT DISTINCT ON (job_seeker_id) job_seeker_id, $1, decision, decided_at
+       FROM review_decisions WHERE opportunity_id = ANY($2::uuid[])
+       ORDER BY job_seeker_id, decided_at DESC, opportunity_id
+       ON CONFLICT (job_seeker_id, opportunity_id) DO UPDATE
+         SET decision = excluded.decision, decided_at = excluded.decided_at
+       WHERE excluded.decided_at > review_decisions.decided_at`,
+      [keep_id, losers],
+    );
+    await client.query(
+      "UPDATE opportunities SET merged_into = $1 WHERE id = ANY($2::uuid[]) OR merged_into = ANY($2::uuid[])",
+      [keep_id, losers],
+    );
+  }
 }

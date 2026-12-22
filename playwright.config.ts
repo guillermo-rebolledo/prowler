@@ -25,6 +25,7 @@ export default defineConfig({
         GREENHOUSE_COMPANY_WEBSITE: "https://example.com",
         GREENHOUSE_API_ORIGIN: sourcesUrl,
         GITHUB_API_ORIGIN: sourcesUrl,
+        HACKER_NEWS_API_ORIGIN: sourcesUrl,
         OPENAI_API_ORIGIN: sourcesUrl,
         OPENAI_API_KEY: "fixture-key",
         WORKFLOW_LOCAL_BASE_URL: appUrl,

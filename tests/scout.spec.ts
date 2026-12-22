@@ -96,7 +96,7 @@ test("review decisions follow an Opportunity through a Greenhouse refresh", asyn
 
   await request.post("http://127.0.0.1:3147/closed");
   await scout();
-  await expect(page.getByText("Succeeded · 0 postings")).toBeVisible({ timeout: 20_000 });
+  await expect(page.getByRole("listitem").filter({ hasText: "Greenhouse" }).getByText("Succeeded · 0 postings")).toBeVisible({ timeout: 20_000 });
   await expect(page.getByText("Closed", { exact: true })).toBeVisible();
   await page.reload();
   await expect(page.getByText("Closed", { exact: true })).toBeVisible();
@@ -257,7 +257,7 @@ test("matching ranks evidence-backed fits and reuses assessments until inputs ch
     .getByRole("link", { name, exact: true });
   const runs = page.getByRole("region", { name: "Recent runs" });
   const scout = async (count = 4) => {
-    const latest = runs.getByRole("listitem").first();
+    const latest = runs.getByRole("listitem").filter({ hasText: "Greenhouse" }).first();
     const previous = await latest.count() ? await latest.locator("time").getAttribute("datetime") : null;
     await page.getByRole("button", { name: "Scout now" }).click();
     if (previous) await expect(latest.locator("time")).not.toHaveAttribute("datetime", previous);
@@ -368,4 +368,73 @@ test("matching ranks evidence-backed fits and reuses assessments until inputs ch
   } finally {
     await db.end();
   }
+});
+
+test("scouts top-level hiring roles and keeps reviews when employer listings arrive in either order", async ({ page, request }) => {
+  test.setTimeout(90_000);
+  const source = "http://127.0.0.1:3147";
+  const recent = page.getByRole("region", { name: "Recent runs" });
+  const hackerNews = recent.getByRole("listitem").filter({ hasText: "Hacker News" }).first();
+  const greenhouse = recent.getByRole("listitem").filter({ hasText: "Greenhouse" }).first();
+  const drawer = page.getByRole("dialog");
+  const scout = async (state: string, outcome: string, employerOutcome: string) => {
+    expect((await request.post(`${source}/${state}`)).ok()).toBe(true);
+    const previous = await hackerNews.count() ? await hackerNews.locator("time").getAttribute("datetime") : null;
+    const button = page.getByRole("button", { name: "Scout now" });
+    await button.click();
+    await expect(hackerNews.locator("time")).not.toHaveAttribute("datetime", previous ?? "");
+    await expect(hackerNews.getByText(outcome, { exact: true })).toBeVisible({ timeout: 25_000 });
+    await expect(greenhouse.getByText(employerOutcome, { exact: true })).toBeVisible({ timeout: 25_000 });
+    await expect(button).toBeEnabled({ timeout: 25_000 });
+  };
+  const open = (title: string) => page.getByRole("link", { name: title, exact: true }).click();
+  const close = async () => {
+    await drawer.getByRole("button", { name: "Close" }).click();
+    await expect(drawer).toBeHidden();
+  };
+
+  await page.goto("/?view=pending");
+  await scout("hn-first", "Succeeded · 2 postings", "Failed · Greenhouse returned HTTP 404.");
+  await open("Hacker News Systems Engineer");
+  await expect(drawer.getByText("Needs verification", { exact: true })).toBeVisible();
+  await expect(drawer.getByRole("link", { name: "Hacker News", exact: true })).toHaveAttribute("href", "https://news.ycombinator.com/item?id=7011");
+  await drawer.getByRole("button", { name: "Save opportunity" }).click();
+  await expect(drawer.getByRole("status")).toHaveText("Saved");
+  const savedUrl = page.url();
+  await close();
+  await open("Security Engineer");
+  await expect(drawer.getByRole("link", { name: "mailto:jobs@fixture.example" })).toHaveAttribute("href", "mailto:jobs@fixture.example");
+  await close();
+  await expect(page.getByRole("link", { name: "Support Engineer", exact: true })).toHaveCount(0);
+  await expect(page.getByRole("link", { name: "Data Engineer", exact: true })).toHaveCount(0);
+
+  await scout("hn-second", "Failed · Hacker News returned HTTP 404.", "Succeeded · 3 postings");
+  await page.goto("/?view=pending");
+  await open("Release Engineer");
+  await drawer.getByRole("button", { name: "Review later" }).click();
+  await expect(drawer.getByRole("status")).toHaveText("Review later");
+  await close();
+  await page.goto(savedUrl);
+  await expect(drawer.getByRole("heading", { name: "Systems Engineer", exact: true })).toBeVisible();
+  await expect(drawer.getByText("Employer systems description.")).toBeVisible();
+  await expect(drawer.getByText("Open", { exact: true })).toBeVisible();
+  await expect(drawer.getByRole("status")).toHaveText("Saved");
+  await expect(drawer.getByRole("link", { name: "Original listing" })).toHaveAttribute("href", "https://job-boards.greenhouse.io/fixture/jobs/711");
+  await expect(drawer.getByRole("link", { name: "Hacker News", exact: true })).toHaveAttribute("href", "https://news.ycombinator.com/item?id=7011");
+  await close();
+
+  await scout("hn-both", "Succeeded · 4 postings", "Succeeded · 3 postings");
+  await page.getByRole("navigation", { name: "Opportunity views" }).getByRole("link", { name: "Later Queue" }).click();
+  await open("Release Engineer");
+  await expect(drawer.getByRole("status")).toHaveText("Review later");
+  await expect(drawer.getByRole("link", { name: "Hacker News", exact: true })).toHaveAttribute("href", "https://news.ycombinator.com/item?id=7012");
+  await close();
+
+  await page.goto("/?view=pending");
+  await expect(page.getByRole("link", { name: "Systems Engineer", exact: true })).toHaveCount(2);
+  await expect(page.getByRole("link", { name: "Release Engineer", exact: true })).toHaveCount(0);
+  await expect(page.getByRole("link", { name: "Security Engineer", exact: true })).toHaveCount(1);
+  await scout("hn-both", "Succeeded · 4 postings", "Succeeded · 3 postings");
+  await expect(page.getByRole("link", { name: "Systems Engineer", exact: true })).toHaveCount(2);
+  await expect(page.getByRole("link", { name: "Security Engineer", exact: true })).toHaveCount(1);
 });
