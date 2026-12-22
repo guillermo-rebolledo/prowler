@@ -2,6 +2,7 @@ import { createServer } from "node:http";
 
 const states = new Set(["updated", "failure", "incomplete", "closed", "reopened", "stale", "screening"]);
 for (const state of ["matching", "matching-updated", "matching-rate-limited", "matching-budget-limited"]) states.add(state);
+for (const state of ["hn-first", "hn-second", "hn-both", "hn-edited"]) states.add(state);
 let state = "initial";
 let matchingCalls = [];
 const evidence = "Build observability dashboards for distributed systems.";
@@ -15,6 +16,35 @@ const jobs = ["Product Engineer", "Design Engineer", "Platform Engineer"].map((t
   content: "&lt;p&gt;Build accessible tools for designers.&lt;/p&gt;",
   updated_at: "2026-01-07T10:00:00Z",
 }));
+
+const employerJobs = ["Systems Engineer", "Release Engineer", "Systems Engineer"].map((title, index) => ({
+  ...jobs[index],
+  id: 711 + index,
+  title,
+  absolute_url: `https://job-boards.greenhouse.io/fixture/jobs/${711 + index}`,
+  content: `<p>Employer ${["systems", "release", "other systems"][index]} description.</p>`,
+}));
+
+const hiringComments = {
+  7011: `Fixture Studio | Hacker News Systems Engineer | Remote<p>Build systems from the HN description.
+    <p>Apply at <a href="https://boards.greenhouse.io/fixture/jobs/711?gh_src=hn#app">Greenhouse</a>.
+    <p>See all openings on our <a href="https://fixture.example/careers">careers page</a>.
+    <p>Security Engineer<p>Email jobs@fixture.example to apply.`,
+  7012: `Fixture Studio | Release Engineer | Remote<p><a href="https://job-boards.greenhouse.io/fixture/jobs/712">Apply here</a>.`,
+  7013: `Fixture Studio | Systems Engineer | Remote<p>Apply by email to other@fixture.example.
+    <p>For an unrelated role see <a href="https://job-boards.greenhouse.io/fixture/jobs/713">Systems Engineer listing</a>.`,
+  7014: "Fixture Studio | Data Engineer | Remote<p>We are designing our next product.",
+  7015: "Fixture Studio | Support Engineer | Remote<p>Apply by email to jobs@fixture.example.",
+  7016: "Staffing Agency | QA Engineer | Remote<p>Our client is hiring. Email jobs@fixture.example to apply.",
+  7017: "We're Fixture Research, and we're hiring a Staff Researcher.<p>Email research@fixture.example to apply.",
+  7018: "Fixture Research | Frontend Engineer, Backend Engineer | Remote<p>Frontend Engineer: Build the web app.<p>Backend Engineer: Build the API.<p>Email jobs@fixture.example to apply.",
+  7020: `Fixture Studio | Cloud Engineer
+    <p>Apply at <a href="https://job-boards.greenhouse.io/fixture/jobs/711">this listing</a>
+    or <a href="https://job-boards.greenhouse.io/fixture/jobs/713">this listing</a>.`,
+  7019: `Fixture Studio | Design Engineer, Design Engineer | Remote
+    <p>Design Engineer: <a href="https://job-boards.greenhouse.io/fixture/jobs/715">Apply here</a> to design mobile screens.
+    <p>Design Engineer: <a href="https://job-boards.greenhouse.io/fixture/jobs/716">Apply here</a> to design enterprise workflows.`,
+};
 
 const screeningJobs = [
   { title: "Senior Product Engineer", location: "Remote", content: "<p>This is a US-only remote role.</p>" },
@@ -74,6 +104,31 @@ createServer(async (request, response) => {
     state = requestedState;
     if (state === "matching") matchingCalls = [];
     response.end("{}");
+    return;
+  }
+
+  if (request.url === "/v0/user/whoishiring.json") {
+    if (state === "hn-second") {
+      response.writeHead(404).end("{}");
+      return;
+    }
+    response.end(JSON.stringify({ submitted: [7001, 7002] }));
+    return;
+  }
+
+  const hnId = Number(/^\/v0\/item\/(\d+)\.json$/.exec(request.url)?.[1]);
+  if (hnId) {
+    const items = {
+      7001: { title: "Ask HN: Who is hiring? (December 2026)", kids: ["hn-both", "hn-edited"].includes(state) ? [7011, 7012, 7013, 7014, 7016, 7017, 7018, 7019, 7020]
+        : state === "hn-first" ? [7011, 7014, 7016] : [] },
+      7002: { title: "Ask HN: Who wants to be hired? (December 2026)", kids: [7015] },
+    };
+    const story = items[hnId];
+    const comment = hnId === 7017 && state === "hn-edited"
+      ? hiringComments[hnId].replace("Staff Researcher", "Principal Researcher") : hiringComments[hnId];
+    response.end(JSON.stringify(story ? { id: hnId, type: "story", by: "whoishiring", ...story }
+      : comment ? { id: hnId, type: "comment", parent: hnId === 7015 ? 7011 : 7001, text: comment, kids: hnId === 7011 ? [7015] : [] }
+        : null));
     return;
   }
 
@@ -143,12 +198,12 @@ createServer(async (request, response) => {
   }
 
   if (request.url === "/v1/boards/fixture/jobs?content=true") {
-    if (state === "failure") {
+    if (state === "failure" || state === "hn-first") {
       response.writeHead(404).end("{}");
       return;
     }
 
-    const listings = ["closed", "incomplete", "stale"].includes(state) ? [] : state === "screening" ? screeningJobs : state.startsWith("matching") ? matchingJobs() : jobs.map((job) => (
+    const listings = state.startsWith("hn-") ? employerJobs : ["closed", "incomplete", "stale"].includes(state) ? [] : state === "screening" ? screeningJobs : state.startsWith("matching") ? matchingJobs() : jobs.map((job) => (
       state === "initial" ? job : {
         ...job,
         title: `Senior ${job.title}`,

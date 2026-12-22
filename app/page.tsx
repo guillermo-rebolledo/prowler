@@ -200,7 +200,7 @@ export default async function Home({ searchParams }: PageProps<"/">) {
 
   return (
     <>
-      <Dashboard title="Opportunities" intro="Scout Greenhouse and review opportunities at your own pace.">
+      <Dashboard title="Opportunities" intro="Scout jobs and review opportunities at your own pace.">
         <section aria-label="Opportunities" className="min-w-0">
           <nav className="flex flex-wrap gap-x-4 border-b" aria-label="Opportunity views">
             {views.map(({ href, label }) => {
@@ -257,11 +257,11 @@ export default async function Home({ searchParams }: PageProps<"/">) {
             <CardHeader>
               <CardTitle><h2 id="scouting-title">Scouting</h2></CardTitle>
               <CardDescription className="wrap-anywhere">
-                {board ? `Greenhouse · ${board.token}` : "Configure a Greenhouse board to begin."}
+                {board ? `Hacker News and Greenhouse · ${board.token}` : "Hacker News"}
               </CardDescription>
             </CardHeader>
             <CardContent className="flex flex-col gap-4">
-              <form action={scoutNow}><ScoutButton disabled={!board || activeRun} /></form>
+              <form action={scoutNow}><ScoutButton disabled={activeRun} /></form>
               <section aria-labelledby="runs-title">
                 <h3 id="runs-title" className="font-semibold">Recent runs</h3>
                 <div aria-live="polite">
@@ -272,7 +272,7 @@ export default async function Home({ searchParams }: PageProps<"/">) {
                       {runs.map((run) => (
                         <li key={run.id} className="flex flex-col gap-1 py-2 wrap-anywhere">
                           <div className="flex flex-wrap justify-between gap-x-2 text-xs text-muted-foreground">
-                            <span>Greenhouse · {run.board_token}</span>
+                            <span>{run.source === "greenhouse" ? `Greenhouse · ${run.board_token}` : "Hacker News"}</span>
                             <time dateTime={run.requested_at.toISOString()}>{dateFormat.format(run.requested_at)} UTC</time>
                           </div>
                           <p className={cn(run.status === "failed" && "text-destructive")}>{runOutcome(run)}</p>
@@ -304,7 +304,14 @@ export default async function Home({ searchParams }: PageProps<"/">) {
             <AvailabilityBadge availability={detail.availability} />
           </div>
           <div className="my-5 flex flex-wrap gap-x-5 gap-y-2 text-primary underline underline-offset-4">
-            <a href={detail.source_url} target="_blank" rel="noreferrer">Original listing</a>
+            {detail.source === "greenhouse" && (
+              <a href={detail.source_url} target="_blank" rel="noreferrer">Original listing</a>
+            )}
+            {detail.hacker_news_urls.map((url, index) => (
+              <a key={url} href={url} target="_blank" rel="noreferrer">
+                {detail.hacker_news_urls.length === 1 ? "Hacker News" : `Hacker News comment ${index + 1}`}
+              </a>
+            ))}
             {detail.company_website && (
               <a href={detail.company_website} target="_blank" rel="noreferrer">Company website</a>
             )}

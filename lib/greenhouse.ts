@@ -1,6 +1,7 @@
 import { decodeHTML } from "entities";
 import sanitizeHtml from "sanitize-html";
 import { z } from "zod";
+import type { SourceOutcome, SourcePosting } from "./posting";
 
 const httpUrl = z.url({ protocol: /^https?$/, normalize: true });
 const boardToken = z.string().trim().regex(/^[a-z0-9][a-z0-9_-]*$/i);
@@ -29,19 +30,6 @@ export function configuredBoard() {
 
 export type GreenhouseBoard = NonNullable<ReturnType<typeof configuredBoard>>;
 
-export type GreenhousePosting = {
-  source_posting_id: string;
-  source_url: string;
-  source_updated_at: string | null;
-  title: string;
-  location: string | null;
-  description_html: string;
-  company_name: string;
-  company_website: string | null;
-};
-
-export type GreenhouseOutcome = { checkedAt: string } & ({ postings: GreenhousePosting[] } | { failure: string });
-
 async function readGreenhouse<T>(url: string, schema: z.ZodType<T>) {
   const response = await fetch(url, { cache: "no-store", signal: AbortSignal.timeout(15_000) });
   if (!response.ok) {
@@ -58,7 +46,7 @@ async function readGreenhouse<T>(url: string, schema: z.ZodType<T>) {
     : { failure: "Greenhouse returned an invalid response." } as const;
 }
 
-export async function fetchGreenhouse(board: GreenhouseBoard): Promise<GreenhouseOutcome> {
+export async function fetchGreenhouse(board: GreenhouseBoard): Promise<SourceOutcome> {
   const localOrigin = process.env.NODE_ENV === "development" && !process.env.VERCEL
     ? process.env.GREENHOUSE_API_ORIGIN
     : undefined;
@@ -75,7 +63,7 @@ export async function fetchGreenhouse(board: GreenhouseBoard): Promise<Greenhous
   const organization = await readGreenhouse(url, boardResponse);
   if (organization.failure) return { checkedAt, failure: organization.failure };
 
-  const postings: GreenhousePosting[] = jobs.data.jobs
+  const postings: SourcePosting[] = jobs.data.jobs
     .filter((job) => job.internal_job_id !== null)
     .map((job) => {
       const content = job.content ?? "";

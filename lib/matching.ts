@@ -19,7 +19,7 @@ export async function assessOpportunity(id: string) {
   const body = assessmentRequest(match.input);
   // Reserve using UTF-8 bytes and framing overhead as a conservative input token estimate.
   const inputTokens = Buffer.byteLength(body) + 256;
-  const reservation = await reserveMatchingCall(id, match.key, inputTokens + maxOutputTokens,
+  const reservation = await reserveMatchingCall(opportunity.id, match.key, inputTokens + maxOutputTokens,
     inputTokens * inputTokenCost + maxOutputTokens * outputTokenCost);
   if (reservation.status !== "reserved") return reservation.status;
 
