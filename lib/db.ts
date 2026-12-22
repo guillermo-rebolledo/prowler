@@ -23,7 +23,7 @@ function database() {
 
 export type ScoutingSource = "greenhouse" | "hacker-news";
 
-export type ScoutingRun = {
+export type ScoutingSourceResult = {
   source: ScoutingSource;
   id: string;
   board_token: string;
@@ -135,8 +135,8 @@ export async function savePreferences(preferences: SearchPreferences) {
   return result.rowCount === 1;
 }
 
-export async function listRuns() {
-  const result = await database().query<ScoutingRun>(
+export async function listSourceResults() {
+  const result = await database().query<ScoutingSourceResult>(
     `SELECT recent.id, source, board_token, status, posting_count, failure,
        recent.requested_at, assessment_pending, CASE WHEN execution.id IS NULL THEN NULL
          WHEN execution.schedule_execution_id IS NULL THEN 'manual' ELSE 'scheduled' END AS trigger
@@ -297,49 +297,77 @@ export async function reviewOpportunity(id: string, decision: ReviewDecision) {
   }
 }
 
-type SourceRun = { id: string; source: ScoutingSource; boardToken: string };
-
-async function scoutingStatus(client: Pool | PoolClient) {
-  const { rows: [state] } = await client.query<{
-    activeId: string | null;
-    workflowId: string | null;
-    mayBeStarting: boolean | null;
-    cooldownUntil: Date | null;
-  }>(`SELECT active.id AS "activeId", active.workflow_run_id AS "workflowId",
-    active.requested_at > clock_timestamp() - interval '10 minutes' AS "mayBeStarting",
-    (SELECT requested_at + interval '30 minutes' FROM scouting_executions
-     WHERE schedule_execution_id IS NULL AND requested_at + interval '30 minutes' > clock_timestamp()
-     ORDER BY requested_at DESC LIMIT 1) AS "cooldownUntil"
-    FROM (VALUES (true)) AS singleton
-    LEFT JOIN scouting_executions active ON active.finished_at IS NULL`);
-  return state;
+export async function markAssessmentFinished(id: string) {
+  await database().query("UPDATE scouting_runs SET assessment_pending = false WHERE id = $1", [id]);
 }
 
-async function clearFinishedWorkflow(client: Pool | PoolClient, state: Awaited<ReturnType<typeof scoutingStatus>>) {
-  if (!state.activeId || !state.workflowId) return false;
-  try {
-    const status = await getRun(state.workflowId).status;
-    if (status === "pending" || status === "running") return false;
-  } catch (error) {
-    if (!WorkflowRunNotFoundError.is(error)) throw error;
-    // A newly accepted workflow can queue before its run is visible.
-    if (state.mayBeStarting) return false;
+type SourceRun = { id: string; source: ScoutingSource; boardToken: string };
+
+const unfinishedSource = "(status IN ('queued', 'running') OR assessment_pending)";
+const settleSource = `UPDATE scouting_runs SET
+  status = CASE WHEN status IN ('queued', 'running') THEN 'failed' ELSE status END,
+  failure = CASE WHEN status IN ('queued', 'running') THEN 'Scouting ended before this source finished.' ELSE failure END,
+  finished_at = coalesce(finished_at, now()), assessment_pending = false`;
+
+async function hasActiveScouting(client: Pool | PoolClient) {
+  const { rows } = await client.query<{ id: string; workflow_run_id: string | null; recent: boolean; legacy: boolean }>(
+    `SELECT id, workflow_run_id, requested_at > now() - interval '10 minutes' AS recent, false AS legacy
+     FROM scouting_executions WHERE finished_at IS NULL
+     UNION ALL
+     SELECT id, workflow_run_id, requested_at > now() - interval '10 minutes', true
+     FROM scouting_runs WHERE execution_id IS NULL AND ${unfinishedSource}`,
+  );
+
+  let active = false;
+  // Older deployments started one workflow per source and could still be running after an upgrade.
+  for (const row of rows) {
+    if (row.workflow_run_id) {
+      try {
+        const status = await getRun(row.workflow_run_id).status;
+        if (status === "pending" || status === "running") {
+          active = true;
+          continue;
+        }
+      } catch (error) {
+        if (!WorkflowRunNotFoundError.is(error)) throw error;
+        // A newly accepted workflow can queue before its run is visible.
+        if (row.recent) {
+          active = true;
+          continue;
+        }
+      }
+    }
+
+    if (row.legacy) {
+      await client.query(`${settleSource} WHERE id = $1 AND ${unfinishedSource}`, [row.id]);
+    } else {
+      await finishExecution(row.id, client);
+    }
   }
-  await finishExecution(state.activeId, client);
-  return true;
+  return active;
+}
+
+async function getCooldownUntil(client: Pool | PoolClient) {
+  const { rows: [state] } = await client.query<{ until: Date | null }>(
+    `SELECT max(requested_at) + interval '30 minutes' AS until FROM (
+       SELECT requested_at FROM scouting_executions WHERE schedule_execution_id IS NULL
+       UNION ALL
+       SELECT requested_at FROM scouting_runs WHERE execution_id IS NULL AND workflow_run_id IS NOT NULL
+     ) manual WHERE requested_at > clock_timestamp() - interval '30 minutes'`,
+  );
+  return state.until;
 }
 
 export async function getScoutingStatus() {
   const client = database();
-  const state = await scoutingStatus(client);
-  if (state.activeId) {
-    try {
-      if (await clearFinishedWorkflow(client, state)) return scoutingStatus(client);
-    } catch (error) {
+  const [active, cooldownUntil] = await Promise.all([
+    hasActiveScouting(client).catch((error) => {
       console.error("Could not check scouting workflow status", error);
-    }
-  }
-  return state;
+      return true;
+    }),
+    getCooldownUntil(client),
+  ]);
+  return { active, cooldownUntil };
 }
 
 export async function lastSuccessfulFetches() {
@@ -369,9 +397,8 @@ export async function startScoutingExecution(
         return "duplicate";
       }
     }
-    const state = await scoutingStatus(client);
-    const active = state.activeId && !(await clearFinishedWorkflow(client, state));
-    const blocked = active ? "active" : !scheduleExecutionId && state.cooldownUntil ? "cooldown" : null;
+    const active = await hasActiveScouting(client);
+    const blocked = active ? "active" : !scheduleExecutionId && await getCooldownUntil(client) ? "cooldown" : null;
     if (blocked) {
       await client.query("COMMIT");
       return blocked;
@@ -422,11 +449,7 @@ export async function finishExecution(id: string, client: Pool | PoolClient = da
     `WITH finished AS (
        UPDATE scouting_executions SET finished_at = now() WHERE id = $1 AND finished_at IS NULL RETURNING id
      )
-     UPDATE scouting_runs SET
-       status = CASE WHEN status IN ('queued', 'running') THEN 'failed' ELSE status END,
-       failure = CASE WHEN status IN ('queued', 'running') THEN 'Scouting ended before this source finished.' ELSE failure END,
-       finished_at = coalesce(finished_at, now()), assessment_pending = false
-     WHERE execution_id IN (SELECT id FROM finished) AND (status IN ('queued', 'running') OR assessment_pending)`,
+     ${settleSource} WHERE execution_id IN (SELECT id FROM finished) AND ${unfinishedSource}`,
     [id],
   );
 }

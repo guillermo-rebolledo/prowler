@@ -26,15 +26,19 @@ test("review decisions follow an Opportunity through a Greenhouse refresh", asyn
     await expireCooldown(page);
     await scoutButton.click();
   };
-  const greenhouseRuns = page.getByRole("region", { name: "Recent runs" }).getByRole("listitem").filter({ hasText: "Greenhouse" });
+  const greenhouseRuns = page.getByRole("region", { name: "Recent source results" }).getByRole("listitem").filter({ hasText: "Greenhouse" });
   const openOpportunity = (name: string) => page.getByRole("link", { name, exact: true }).click();
   const closeDrawer = async () => {
     await page.keyboard.press("Escape");
     await expect(drawer).toBeHidden();
     await expect(page).not.toHaveURL(/[?&]opportunity=/);
   };
-  const showView = (name: string) => page.getByRole("navigation", { name: "Opportunity views" })
-    .getByRole("link", { name, exact: true }).click();
+  const showView = async (name: string) => {
+    await expect(page.getByText("Scouting is in progress.")).toBeHidden({ timeout: 20_000 });
+    const link = page.getByRole("navigation", { name: "Opportunity views" }).getByRole("link", { name, exact: true });
+    await link.click();
+    await expect(link).toHaveAttribute("aria-current", "page");
+  };
 
   await page.goto("/?view=pending");
   await expect(page.getByText("No opportunities awaiting assessment.")).toBeVisible();
@@ -282,7 +286,7 @@ test("matching ranks evidence-backed fits and reuses assessments until inputs ch
   const source = "http://127.0.0.1:3147";
   const view = (name: string) => page.getByRole("navigation", { name: "Opportunity views" })
     .getByRole("link", { name, exact: true });
-  const runs = page.getByRole("region", { name: "Recent runs" });
+  const runs = page.getByRole("region", { name: "Recent source results" });
   const scout = async (count = 4) => {
     await expireCooldown(page);
     const latest = runs.getByRole("listitem").filter({ hasText: "Greenhouse" }).first();
@@ -401,7 +405,7 @@ test("matching ranks evidence-backed fits and reuses assessments until inputs ch
 test("scouts top-level hiring roles and keeps reviews when employer listings arrive in either order", async ({ page, request }) => {
   test.setTimeout(90_000);
   const source = "http://127.0.0.1:3147";
-  const recent = page.getByRole("region", { name: "Recent runs" });
+  const recent = page.getByRole("region", { name: "Recent source results" });
   const hackerNews = recent.getByRole("listitem").filter({ hasText: "Hacker News" }).first();
   const greenhouse = recent.getByRole("listitem").filter({ hasText: "Greenhouse" }).first();
   const drawer = page.getByRole("dialog");
@@ -487,7 +491,7 @@ test("scouts top-level hiring roles and keeps reviews when employer listings arr
 test("scheduled delivery can run during manual cooldown and retries only the failing source", async ({ page, context, request }) => {
   test.setTimeout(60_000);
   const fixture = "http://127.0.0.1:3147";
-  const runs = page.getByRole("region", { name: "Recent runs" });
+  const runs = page.getByRole("region", { name: "Recent source results" });
   const scheduled = runs.getByRole("listitem").filter({ hasText: "Scheduled" });
   const attempts = async () => (await (await request.get(`${fixture}/scouting-attempts`)).json()) as {
     greenhouseAttempts: number[];
@@ -498,18 +502,17 @@ test("scheduled delivery can run during manual cooldown and retries only the fai
   await expireCooldown(page);
   const staleTab = await context.newPage();
   await staleTab.goto("/?view=pending");
+  await page.bringToFront();
   await request.post(`${fixture}/failure`);
   await scoutButton(page).click();
   await expect(page.getByText("Scout now available at")).toBeVisible({ timeout: 20_000 });
-  const manualCount = await runs.getByRole("listitem").filter({ hasText: "Manual" }).count();
-  await scoutButton(staleTab).click();
-  await expect(staleTab.getByText("Scout now available at")).toBeVisible();
-  await expect(staleTab.getByRole("region", { name: "Recent runs" }).getByRole("listitem")
-    .filter({ hasText: "Manual" })).toHaveCount(manualCount);
-  await staleTab.close();
-  await page.bringToFront();
   const cooldown = page.getByText("Scout now available at").locator("time");
   const originalCooldown = await cooldown.getAttribute("datetime");
+  await scoutButton(staleTab).click();
+  await expect(staleTab.getByText("Scout now available at").locator("time"))
+    .toHaveAttribute("datetime", originalCooldown ?? "");
+  await staleTab.close();
+  await page.bringToFront();
 
   await request.post(`${fixture}/scouting-rate-limit`);
   const deliver = () => request.post("/api/scout/scheduled", {

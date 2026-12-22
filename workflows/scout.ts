@@ -1,6 +1,6 @@
 import { getWorkflowMetadata } from "workflow";
 import {
-  beginExecution, beginSource, finishExecution, finishScoutingRun, listMatchableOpportunityIds,
+  beginExecution, beginSource, finishExecution, finishScoutingRun, listMatchableOpportunityIds, markAssessmentFinished,
 } from "../lib/db";
 import { fetchGreenhouse, type GreenhouseBoard } from "../lib/greenhouse";
 import { fetchHiringComments, findHiringThread } from "../lib/hacker-news";
@@ -16,9 +16,6 @@ export async function scout(id: string, targets: ScoutTarget[]) {
 
   try {
     const results = await Promise.allSettled(targets.map(scoutSource));
-    if (results.some((result) => result.status === "fulfilled" && result.value)) {
-      await assessKnownOpportunities();
-    }
     const failed = results.find((result) => result.status === "rejected");
     if (failed) throw failed.reason;
   } finally {
@@ -32,7 +29,7 @@ export async function reassessOpportunities() {
 }
 
 async function scoutSource(target: ScoutTarget) {
-  if (!(await markRunning(target.id))) return false;
+  if (!(await markRunning(target.id))) return;
   let outcome: SourceOutcome;
   try {
     outcome = target.source === "greenhouse" ? await greenhouse(target.board) : await hackerNews();
@@ -42,7 +39,13 @@ async function scoutSource(target: ScoutTarget) {
       failure: "Scouting could not finish after retries. See the workflow run for details.",
     };
   }
-  return persistSource(target, outcome);
+  if (await persistSource(target, outcome)) {
+    try {
+      await assessKnownOpportunities();
+    } finally {
+      await completeSourceAssessment(target.id);
+    }
+  }
 }
 
 async function hackerNews(): Promise<SourceOutcome> {
@@ -108,4 +111,9 @@ async function matchOpportunity(id: string) {
 async function completeExecution(id: string) {
   "use step";
   await finishExecution(id);
+}
+
+async function completeSourceAssessment(id: string) {
+  "use step";
+  await markAssessmentFinished(id);
 }

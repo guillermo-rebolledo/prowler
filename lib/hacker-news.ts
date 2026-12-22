@@ -5,7 +5,7 @@ import { z } from "zod";
 import { employerListingUrl, type SourcePosting } from "./posting";
 import { fetchSource, sourceJson } from "./source-fetch";
 
-const hiringAccount = "whoishiring";
+export const hiringAccount = "whoishiring";
 const itemId = z.number().int().positive();
 const item = z.object({
   id: itemId,
