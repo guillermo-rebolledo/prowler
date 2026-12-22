@@ -488,7 +488,7 @@ test("scouts top-level hiring roles and keeps reviews when employer listings arr
   await expect(page.getByRole("link", { name: "Staff Researcher", exact: true })).toHaveCount(0);
 });
 
-test("scheduled delivery can run during manual cooldown and retries only the failing source", async ({ page, context, request }) => {
+test("scheduled delivery can run during manual cooldown and retries only the failing source", async ({ page, request }) => {
   test.setTimeout(60_000);
   const fixture = "http://127.0.0.1:3147";
   const runs = page.getByRole("region", { name: "Recent source results" });
@@ -500,19 +500,17 @@ test("scheduled delivery can run during manual cooldown and retries only the fai
 
   await page.goto("/?view=pending");
   await expireCooldown(page);
-  const staleTab = await context.newPage();
-  await staleTab.goto("/?view=pending");
-  await page.bringToFront();
   await request.post(`${fixture}/failure`);
-  await scoutButton(page).click();
+  const [manualRequest] = await Promise.all([
+    page.waitForRequest((attempt) => attempt.method() === "POST" && Boolean(attempt.headers()["next-action"])),
+    scoutButton(page).click(),
+  ]);
   await expect(page.getByText("Scout now available at")).toBeVisible({ timeout: 20_000 });
   const cooldown = page.getByText("Scout now available at").locator("time");
   const originalCooldown = await cooldown.getAttribute("datetime");
-  await scoutButton(staleTab).click();
-  await expect(staleTab.getByText("Scout now available at").locator("time"))
-    .toHaveAttribute("datetime", originalCooldown ?? "");
-  await staleTab.close();
-  await page.bringToFront();
+  expect((await request.fetch(manualRequest)).ok()).toBe(true);
+  await page.reload();
+  await expect(cooldown).toHaveAttribute("datetime", originalCooldown ?? "");
 
   await request.post(`${fixture}/scouting-rate-limit`);
   const deliver = () => request.post("/api/scout/scheduled", {
