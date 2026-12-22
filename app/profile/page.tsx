@@ -2,6 +2,7 @@ import { connection } from "next/server";
 import { listProfileFacts, type ProfileFact } from "../../lib/db";
 import { fetchRepositories, githubLogin, repositoryLabel } from "../../lib/github";
 import { addRepositories, approve, importLinkedin, importResume, removeFact, saveFact } from "./actions";
+import { FactEditor } from "./fact-editor";
 import { ImportForm } from "./import-form";
 
 const sourceLabels = {
@@ -18,7 +19,15 @@ function Facts({ label, facts }: { label: string; facts: ProfileFact[] }) {
         {facts.map((item) => (
           <li key={item.id}>
             <form className="fact" action={saveFact.bind(null, item.id)}>
-              <textarea name="fact" rows={2} maxLength={300} defaultValue={item.fact} aria-label={item.fact} />
+              <textarea
+                name="fact"
+                rows={2}
+                maxLength={300}
+                defaultValue={item.fact}
+                aria-label={item.fact}
+                data-fact-id={item.id}
+                data-fact-status={item.status}
+              />
               <div className="fact-actions">
                 <button className="secondary">Save fact</button>
                 <button className="secondary" formAction={removeFact.bind(null, item.id)}>Remove fact</button>
@@ -44,6 +53,7 @@ export default async function Profile({ searchParams }: PageProps<"/profile">) {
     owner ? fetchRepositories(owner) : undefined,
   ]);
   const drafts = facts.filter(({ status }) => status === "draft");
+  const saved = facts.filter(({ status }) => status === "saved");
   const approved = facts.filter(({ status }) => status === "approved");
 
   return (
@@ -62,29 +72,39 @@ export default async function Profile({ searchParams }: PageProps<"/profile">) {
                 ? "No facts are approved, so matching stays paused."
                 : `${approved.length} approved ${approved.length === 1 ? "fact is" : "facts are"} eligible for matching.`}
             </p>
-            {drafts.length > 0 && (
+            {(drafts.length > 0 || saved.length > 0) && (
               <form action={approve}>
                 <p className="muted">
-                  {drafts.length} draft {drafts.length === 1 ? "fact is" : "facts are"} not eligible for
-                  matching until you approve {drafts.length === 1 ? "it" : "them"}. Remove anything wrong,
-                  and any contact details, first.
+                  {drafts.length > 0 && `${drafts.length} unsaved ${drafts.length === 1 ? "draft" : "drafts"}. `}
+                  {saved.length > 0 && `${saved.length} saved ${saved.length === 1 ? "fact awaits" : "facts await"} approval. `}
+                  Check facts and remove any contact details before approving.
                 </p>
                 <button>Approve profile</button>
               </form>
             )}
           </section>
 
-          {facts.length === 0 && <p className="empty">No profile facts yet.</p>}
-          {drafts.length > 0 && <Facts label="Draft facts" facts={drafts} />}
-          {approved.length > 0 && <Facts label="Approved facts" facts={approved} />}
+          {facts.length === 0 ? <p className="empty">No profile facts yet.</p> : (
+            <FactEditor>
+              {drafts.length > 0 && <Facts label="Draft facts" facts={drafts} />}
+              {saved.length > 0 && <Facts label="Saved facts" facts={saved} />}
+              {approved.length > 0 && <Facts label="Approved facts" facts={approved} />}
+            </FactEditor>
+          )}
         </div>
 
         <aside className="scouting" aria-labelledby="import-title">
           <h2 id="import-title">Import</h2>
           <ImportForm action={importResume} submit="Import résumé">
-            <label htmlFor="resume">Résumé (plain text or Markdown)</label>
-            <p className="muted">Lines that hold only contact details are skipped.</p>
-            <input id="resume" name="resume" type="file" accept=".txt,.md,text/plain,text/markdown" />
+            <label htmlFor="resume">Résumé (PDF, plain text, or Markdown)</label>
+            <p className="muted" id="resume-help">Up to 512 KB. PDFs need selectable text. Lines containing only contact details are skipped.</p>
+            <input
+              id="resume"
+              name="resume"
+              type="file"
+              accept=".pdf,.txt,.md,.markdown,application/pdf,text/plain,text/markdown"
+              aria-describedby="resume-help"
+            />
           </ImportForm>
 
           <ImportForm action={importLinkedin} submit="Import LinkedIn export">

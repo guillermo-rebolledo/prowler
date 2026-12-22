@@ -42,7 +42,7 @@ export type OpportunityDetail = Opportunity & {
   source_url: string;
 };
 
-export type ProfileFactStatus = "draft" | "approved";
+export type ProfileFactStatus = "draft" | "saved" | "approved";
 
 export type ProfileFact = ProfileFactInput & {
   id: string;
@@ -78,29 +78,33 @@ export async function importProfileFacts(facts: ProfileFactInput[]) {
   return result.rowCount ?? 0;
 }
 
-/** Editing returns a fact to draft, so matching only ever reads text the job seeker approved. */
-export async function editProfileFact(id: string, fact: string) {
-  await database().query(
-    `UPDATE candidate_profile_facts SET fact = $3, status = 'draft', approved_at = NULL
-     WHERE job_seeker_id = $1 AND id = $2 AND fact <> $3`,
-    [jobSeekerId, id, fact],
+/** Store reviewed drafts and edits. A changed approved fact needs approval again. */
+export async function saveProfileFacts(facts: { id: string; fact?: string }[]) {
+  const result = await database().query(
+    `UPDATE candidate_profile_facts AS target
+     SET fact = COALESCE(input.fact, target.fact), status = 'saved', approved_at = NULL
+     FROM jsonb_to_recordset($2::jsonb) AS input(id uuid, fact text)
+     WHERE target.job_seeker_id = $1 AND target.id = input.id
+       AND (target.status = 'draft' OR target.fact <> input.fact)`,
+    [jobSeekerId, JSON.stringify(facts)],
   );
+  return result.rowCount ?? 0;
 }
 
 export async function approveProfile() {
   const result = await database().query(
     `UPDATE candidate_profile_facts SET status = 'approved', approved_at = now()
-     WHERE job_seeker_id = $1 AND status = 'draft'`,
+     WHERE job_seeker_id = $1 AND status IN ('draft', 'saved')`,
     [jobSeekerId],
   );
 
   return result.rowCount ?? 0;
 }
 
-export async function removeProfileFact(id: string) {
+export async function removeProfileFacts(ids: string[]) {
   await database().query(
-    `DELETE FROM candidate_profile_facts WHERE job_seeker_id = $1 AND id = $2`,
-    [jobSeekerId, id],
+    `DELETE FROM candidate_profile_facts WHERE job_seeker_id = $1 AND id = ANY($2::uuid[])`,
+    [jobSeekerId, ids],
   );
 }
 
