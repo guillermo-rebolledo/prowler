@@ -1,5 +1,6 @@
 import { Pool, type PoolClient } from "pg";
 import type { GreenhouseOutcome, GreenhousePosting } from "./greenhouse";
+import { searchPreferences, type SearchPreferences } from "./preferences";
 import type { ProfileFactInput, ProfileSource } from "./profile";
 
 const jobSeekerId = "owner";
@@ -32,12 +33,12 @@ export type Opportunity = {
   title: string;
   location: string | null;
   company_name: string;
+  description_html: string;
   availability: PostingAvailability;
   decision: ReviewDecision | null;
 };
 
 export type OpportunityDetail = Opportunity & {
-  description_html: string;
   company_website: string | null;
   source_url: string;
 };
@@ -108,6 +109,22 @@ export async function removeProfileFacts(ids: string[]) {
   );
 }
 
+export async function getPreferences() {
+  const result = await database().query<{ criteria: unknown }>(
+    "SELECT criteria FROM search_preferences WHERE job_seeker_id = $1",
+    [jobSeekerId],
+  );
+  return searchPreferences.parse(result.rows[0]?.criteria ?? {});
+}
+
+export async function savePreferences(preferences: SearchPreferences) {
+  await database().query(
+    `INSERT INTO search_preferences (job_seeker_id, criteria) VALUES ($1, $2)
+     ON CONFLICT (job_seeker_id) DO UPDATE SET criteria = excluded.criteria, updated_at = now()`,
+    [jobSeekerId, JSON.stringify(preferences)],
+  );
+}
+
 export async function listRuns() {
   const result = await database().query<ScoutingRun>(
     `SELECT id, board_token, status, posting_count, failure, requested_at
@@ -119,10 +136,10 @@ export async function listRuns() {
 
 export async function listOpportunities(decision: "saved" | "later" | null) {
   const result = await database().query<Opportunity>(
-    `SELECT o.id, p.title, p.location, p.company_name, p.availability, r.decision
+    `SELECT o.id, p.title, p.location, p.company_name, p.description_html, p.availability, r.decision
      FROM opportunities o
      JOIN LATERAL (
-       SELECT title, location, company_name, availability, first_seen_at
+       SELECT title, location, company_name, description_html, availability, first_seen_at
        FROM job_postings WHERE opportunity_id = o.id ORDER BY first_seen_at, id LIMIT 1
      ) p ON true
      LEFT JOIN review_decisions r ON r.opportunity_id = o.id AND r.job_seeker_id = $1

@@ -151,3 +151,97 @@ test("review decisions follow an Opportunity through a Greenhouse refresh", asyn
   await expect(page.getByText("Superseded by a newer source result")).toBeVisible({ timeout: 20_000 });
   await expect(page.getByText("Open", { exact: true })).toHaveCount(2);
 });
+
+// Runs after the review test in this file, so earlier postings already carry Review Decisions.
+test("Search Preferences screen the inbox and preserve Review Decisions", async ({ page, request }) => {
+  test.setTimeout(60_000);
+  const drawer = page.getByRole("dialog");
+  const criterion = (name: string) => page.getByRole("group", { name, exact: true });
+  const job = (name: string) => page.getByRole("link", { name, exact: true });
+  const evidence = (name: string) => drawer.getByRole("listitem").filter({ hasText: name });
+  const showView = (name: string) => page.getByRole("navigation", { name: "Opportunity views" })
+    .getByRole("link", { name, exact: true }).click();
+  const save = async () => {
+    await page.getByRole("button", { name: "Save preferences" }).click();
+    await expect(page.getByRole("status").filter({ hasText: "Preferences saved." })).toBeVisible();
+  };
+
+  await request.post("http://127.0.0.1:3147/screening");
+  await page.goto("/");
+  await page.getByRole("button", { name: "Scout now" }).click();
+  await expect(job("Senior Product Engineer")).toBeVisible({ timeout: 20_000 });
+  await expect(job("Senior Platform Engineer")).toBeVisible();
+  await expect(job("Junior Product Engineer")).toBeVisible();
+
+  await page.getByRole("link", { name: "Settings" }).click();
+  await criterion("Role").getByLabel("Target roles").fill("Product Engineer, Design Engineer");
+  await criterion("Seniority").getByLabel("Senior").check();
+  await criterion("Compensation").getByLabel("Minimum annual base pay").fill("0.5");
+  await page.getByRole("button", { name: "Save preferences" }).click();
+  await expect(page.getByText("Preferences saved.")).toHaveCount(0);
+  await criterion("Compensation").getByLabel("Minimum annual base pay").fill("150000");
+  await criterion("Location").getByLabel("Country you will work from").selectOption({ label: "Mexico" });
+  await criterion("Location").getByLabel("Required").check();
+  await criterion("Work arrangement").getByLabel("Remote").check();
+  await criterion("Work arrangement").getByLabel("Required").check();
+  await save();
+
+  await page.reload();
+  await expect(criterion("Role").getByLabel("Target roles")).toHaveValue("Product Engineer, Design Engineer");
+  await expect(criterion("Role").getByLabel("Preferred")).toBeChecked();
+  await expect(criterion("Seniority").getByLabel("Senior")).toBeChecked();
+  await expect(criterion("Compensation").getByLabel("Minimum annual base pay")).toHaveValue("150000");
+  await expect(criterion("Compensation").getByLabel("Currency")).toHaveValue("USD");
+  await expect(criterion("Location").getByLabel("Country you will work from")).toHaveValue("MX");
+  await expect(criterion("Location").getByLabel("Required")).toBeChecked();
+  await expect(criterion("Work arrangement").getByLabel("Remote")).toBeChecked();
+
+  // An explicit conflict leaves the inbox and stays inspectable with its evidence.
+  await page.getByRole("link", { name: "Opportunities" }).click();
+  await expect(job("Senior Platform Engineer")).toBeVisible();
+  await expect(job("Senior Product Engineer")).toHaveCount(0);
+  await showView("Screened out");
+  await expect(job("Senior Platform Engineer")).toHaveCount(0);
+  await job("Senior Product Engineer").click();
+  await expect(evidence("Location")).toContainText("Required");
+  await expect(evidence("Location")).toContainText("Conflict");
+  await expect(evidence("Location")).toContainText("This is a US-only remote role.");
+  await page.keyboard.press("Escape");
+
+  // Preferred mismatches stay eligible.
+  await showView("Awaiting assessment");
+  await job("Junior Product Engineer").click();
+  await expect(evidence("Location")).toContainText("Match");
+  await expect(evidence("Seniority")).toContainText("Preferred");
+  await expect(evidence("Seniority")).toContainText("Conflict");
+  await expect(evidence("Compensation")).toContainText("Conflict");
+  await page.keyboard.press("Escape");
+
+  // "Remote" alone says nothing about countries.
+  await job("Senior Platform Engineer").click();
+  await expect(evidence("Location")).toContainText("Unresolved");
+  await expect(evidence("Compensation")).toContainText("Unresolved");
+  await expect(evidence("Work arrangement")).toContainText("Match");
+  await drawer.getByRole("button", { name: "Save opportunity" }).click();
+  await expect(drawer.getByRole("status")).toHaveText("Saved");
+  await page.keyboard.press("Escape");
+
+  await page.getByRole("link", { name: "Settings" }).click();
+  await criterion("Location").getByLabel("Preferred").check();
+  await criterion("Seniority").getByLabel("Senior").uncheck();
+  await criterion("Seniority").getByLabel("Intern").check();
+  await criterion("Seniority").getByLabel("Required").check();
+  await save();
+  await page.getByRole("link", { name: "Opportunities" }).click();
+  await expect(page.getByText("No opportunities awaiting assessment.")).toBeVisible();
+  await showView("Saved");
+  await expect(job("Senior Platform Engineer")).toBeVisible();
+
+  await page.getByRole("link", { name: "Settings" }).click();
+  await criterion("Seniority").getByLabel("Intern").uncheck();
+  await save();
+  await page.getByRole("link", { name: "Opportunities" }).click();
+  await expect(job("Senior Product Engineer")).toBeVisible();
+  await expect(job("Junior Product Engineer")).toBeVisible();
+  await expect(job("Senior Platform Engineer")).toHaveCount(0);
+});
