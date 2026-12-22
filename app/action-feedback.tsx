@@ -18,7 +18,7 @@ export function useActionFeedback(kind: keyof typeof feedback, result: unknown) 
   }
 
   useLayoutEffect(() => {
-    if (!pointer.current || !target.current) return;
+    if (!result || !pointer.current || !target.current) return;
     pointer.current = false;
     const { duration, transform } = feedback[kind];
     const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -35,21 +35,21 @@ export function useActionFeedback(kind: keyof typeof feedback, result: unknown) 
   return { target, onClick };
 }
 
-export function ActionFeedback({ kind, result, message, children }: {
-  kind: "decision" | "approval";
-  result: string | number | null;
+export function DecisionFeedback({ decision, message, action, children }: {
+  decision: string | null;
   message: ReactNode;
+  action: (form: FormData) => Promise<void>;
   children: ReactNode;
 }) {
-  const { target, onClick } = useActionFeedback(kind, result);
+  const { target, onClick } = useActionFeedback("decision", decision);
   return (
-    <div className="contents" onClickCapture={event => {
-      if (event.target instanceof Element && event.target.closest("button[type=submit]")) onClick(event);
-    }}>
-      <div role="status" className={kind === "decision" ? "mb-2 empty:mb-0" : "text-sm text-muted-foreground"}>
+    <>
+      <div role="status" className="mb-2 empty:mb-0">
         {message && <span ref={target} className="inline-block">{message}</span>}
       </div>
-      {children}
-    </div>
+      <form className="flex flex-wrap gap-2" action={action} onClickCapture={onClick}>
+        {children}
+      </form>
+    </>
   );
 }

@@ -10,10 +10,9 @@ import { Input } from "@/components/ui/input";
 import { listProfileFacts, type ProfileFact } from "../../lib/db";
 import { fetchRepositories, githubLogin, repositoryLabel } from "../../lib/github";
 import { profileUploadLimitKilobytes } from "../../lib/profile";
-import { ActionFeedback } from "../action-feedback";
 import { Dashboard } from "../dashboard";
-import { addRepositories, approve, importLinkedin, importResume } from "./actions";
-import { FactEditor, FactForm } from "./fact-editor";
+import { addRepositories, importLinkedin, importResume } from "./actions";
+import { FactEditor, FactForm, ProfileApproval } from "./fact-editor";
 import { ImportForm } from "./import-form";
 
 const sourceLabels = {
@@ -68,24 +67,19 @@ export default async function Profile({ searchParams }: PageProps<"/profile">) {
       <div className="flex min-w-0 flex-col gap-5">
         <section aria-label="Approval">
           <Alert role="group" aria-label="Profile approval">
-            <ActionFeedback
-              kind="approval"
-              result={approved.length}
+            <ProfileApproval
               message={approved.length === 0
                 ? "No facts are approved, so matching stays paused."
                 : `${approved.length} approved ${approved.length === 1 ? "fact is" : "facts are"} eligible for matching.`}
             >
               {(drafts.length > 0 || saved.length > 0) && (
-                <form action={approve} className="mt-2 flex flex-col items-start gap-2">
-                  <p className="text-muted-foreground">
-                    {drafts.length > 0 && `${drafts.length} unsaved ${drafts.length === 1 ? "draft" : "drafts"}. `}
-                    {saved.length > 0 && `${saved.length} saved ${saved.length === 1 ? "fact awaits" : "facts await"} approval. `}
-                    Check facts and remove any contact details before approving.
-                  </p>
-                  <Button type="submit">Approve profile</Button>
-                </form>
+                <p className="text-muted-foreground">
+                  {drafts.length > 0 && `${drafts.length} unsaved ${drafts.length === 1 ? "draft" : "drafts"}. `}
+                  {saved.length > 0 && `${saved.length} saved ${saved.length === 1 ? "fact awaits" : "facts await"} approval. `}
+                  Check facts and remove any contact details before approving.
+                </p>
               )}
-            </ActionFeedback>
+            </ProfileApproval>
           </Alert>
         </section>
 

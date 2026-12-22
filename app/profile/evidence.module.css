@@ -44,6 +44,7 @@
   }
 
   .evidence::details-content {
+    height: auto;
     transition: opacity 120ms var(--feedback-ease), content-visibility 120ms allow-discrete;
   }
 }

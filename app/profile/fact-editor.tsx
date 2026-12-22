@@ -5,7 +5,9 @@ import { Button } from "@/components/ui/button";
 import { Field, FieldGroup } from "@/components/ui/field";
 import { Textarea } from "@/components/ui/textarea";
 import type { ProfileFact } from "../../lib/db";
-import { removeAllFacts, removeFact, saveAllFacts, saveFact } from "./actions";
+import { useActionFeedback } from "../action-feedback";
+import { AlertDescription } from "@/components/ui/alert";
+import { approve, removeAllFacts, removeFact, saveAllFacts, saveFact } from "./actions";
 
 export function FactForm({ id, fact, status }: Pick<ProfileFact, "id" | "fact" | "status">) {
   const [error, action] = useActionState(saveFact.bind(null, id), null);
@@ -74,6 +76,25 @@ export function FactEditor({ children }: { children: ReactNode }) {
         <p className="text-sm text-muted-foreground not-empty:mb-5" role="status">{message}</p>
         <div ref={facts} className="flex flex-col gap-6">{children}</div>
       </div>
+    </>
+  );
+}
+
+export function ProfileApproval({ message, children }: { message: string; children: ReactNode }) {
+  const [result, action, pending] = useActionState(approve, null);
+  const { target, onClick } = useActionFeedback("approval", result?.approved ? result : null);
+
+  return (
+    <>
+      <AlertDescription role="status">
+        <span ref={target} className="inline-block">{message}</span>
+      </AlertDescription>
+      {children && (
+        <form action={action} className="mt-2 flex flex-col items-start gap-2">
+          {children}
+          <Button type="submit" disabled={pending} onClick={onClick}>Approve profile</Button>
+        </form>
+      )}
     </>
   );
 }
