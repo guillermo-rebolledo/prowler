@@ -1,13 +1,16 @@
-import { readFile } from "node:fs/promises";
+import { readdir, readFile } from "node:fs/promises";
 import { Client } from "pg";
 
 if (!process.env.DATABASE_URL) throw new Error("Set DATABASE_URL first.");
 
-const sql = await readFile(new URL("../db/001-initial.sql", import.meta.url), "utf8");
+const directory = new URL("../db/", import.meta.url);
+const files = (await readdir(directory)).filter((file) => file.endsWith(".sql")).sort();
 const client = new Client({ connectionString: process.env.DATABASE_URL });
 await client.connect();
 try {
-  await client.query(sql);
+  for (const file of files) {
+    await client.query(await readFile(new URL(file, directory), "utf8"));
+  }
 } finally {
   await client.end();
 }

@@ -4,7 +4,7 @@ import { randomUUID } from "node:crypto";
 import { refresh } from "next/cache";
 import { start } from "workflow/api";
 import { z } from "zod";
-import { recordStart, saveOpportunity } from "../lib/db";
+import { recordStart, reviewOpportunity } from "../lib/db";
 import { configuredBoard } from "../lib/greenhouse";
 import { scoutGreenhouse } from "../workflows/scout";
 
@@ -25,9 +25,12 @@ export async function scoutNow() {
   refresh();
 }
 
-export async function save(id: string) {
-  if (!z.uuid().safeParse(id).success) return;
+const reviewDecision = z.enum(["saved", "dismissed", "later"]);
 
-  await saveOpportunity(id);
+export async function review(id: string, form: FormData) {
+  const decision = reviewDecision.safeParse(form.get("decision"));
+  if (!z.uuid().safeParse(id).success || !decision.success) return;
+
+  await reviewOpportunity(id, decision.data);
   refresh();
 }

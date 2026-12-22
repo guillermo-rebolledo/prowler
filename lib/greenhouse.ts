@@ -15,6 +15,7 @@ const jobsResponse = z.object({
     internal_job_id: z.number().int().nullish(),
     location: z.object({ name: z.string() }).nullish(),
   })),
+  meta: z.object({ total: z.number().int().nonnegative() }),
 });
 
 export function configuredBoard() {
@@ -39,6 +40,8 @@ export type GreenhousePosting = {
   company_website: string | null;
 };
 
+export type GreenhouseOutcome = { checkedAt: string } & ({ postings: GreenhousePosting[] } | { failure: string });
+
 async function readGreenhouse<T>(url: string, schema: z.ZodType<T>) {
   const response = await fetch(url, { cache: "no-store", signal: AbortSignal.timeout(15_000) });
   if (!response.ok) {
@@ -55,16 +58,22 @@ async function readGreenhouse<T>(url: string, schema: z.ZodType<T>) {
     : { failure: "Greenhouse returned an invalid response." } as const;
 }
 
-export async function fetchGreenhouse(board: GreenhouseBoard) {
+export async function fetchGreenhouse(board: GreenhouseBoard): Promise<GreenhouseOutcome> {
   const localOrigin = process.env.NODE_ENV === "development" && !process.env.VERCEL
     ? process.env.GREENHOUSE_API_ORIGIN
     : undefined;
   const url = `${localOrigin ?? "https://boards-api.greenhouse.io"}/v1/boards/${board.token}`;
   const jobs = await readGreenhouse(`${url}/jobs?content=true`, jobsResponse);
-  if (jobs.failure) return { failure: jobs.failure };
+  const checkedAt = new Date().toISOString();
+  if (jobs.failure) return { checkedAt, failure: jobs.failure };
+
+  const postingIds = new Set(jobs.data.jobs.map((job) => job.id));
+  if (postingIds.size !== jobs.data.meta.total || postingIds.size !== jobs.data.jobs.length) {
+    return { checkedAt, failure: "Greenhouse returned an incomplete job list." };
+  }
 
   const organization = await readGreenhouse(url, boardResponse);
-  if (organization.failure) return { failure: organization.failure };
+  if (organization.failure) return { checkedAt, failure: organization.failure };
 
   const postings: GreenhousePosting[] = jobs.data.jobs
     .filter((job) => job.internal_job_id !== null)
@@ -87,5 +96,5 @@ export async function fetchGreenhouse(board: GreenhouseBoard) {
       };
     });
 
-  return { postings: [...new Map(postings.map((posting) => [posting.source_posting_id, posting])).values()] };
+  return { checkedAt, postings };
 }

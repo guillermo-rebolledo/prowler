@@ -1,9 +1,9 @@
 import Link from "next/link";
 import { connection } from "next/server";
 import { z } from "zod";
-import { getOpportunity, listOpportunities, listRuns, type ScoutingRun } from "../lib/db";
+import { getOpportunity, listOpportunities, listRuns, type ReviewDecision, type ScoutingRun } from "../lib/db";
 import { configuredBoard } from "../lib/greenhouse";
-import { save, scoutNow } from "./actions";
+import { review, scoutNow } from "./actions";
 import { Drawer } from "./drawer";
 import { RefreshRuns } from "./refresh-runs";
 import { ScoutButton } from "./scout-button";
@@ -14,12 +14,32 @@ const dateFormat = new Intl.DateTimeFormat("en", {
   timeZone: "UTC",
 });
 
+const views = [
+  { value: null, label: "Awaiting assessment", href: "/", empty: "No opportunities awaiting assessment." },
+  { value: "saved", label: "Saved", href: "/?view=saved", empty: "No saved opportunities yet." },
+  { value: "later", label: "Later Queue", href: "/?view=later", empty: "No opportunities to review later." },
+] as const;
+
+const reviewDecisions = {
+  saved: { label: "Saved", action: "Save opportunity" },
+  later: { label: "Review later", action: "Review later" },
+  dismissed: { label: "Dismissed", action: "Dismiss" },
+} satisfies Record<ReviewDecision, { label: string; action: string }>;
+
+const availabilityLabels = {
+  open: "Open",
+  closed: "Closed",
+  needs_verification: "Needs verification",
+};
+
 function runOutcome(run: ScoutingRun) {
   switch (run.status) {
     case "succeeded":
       return `Succeeded · ${run.posting_count} ${run.posting_count === 1 ? "posting" : "postings"}`;
     case "failed":
       return `Failed · ${run.failure}`;
+    case "superseded":
+      return "Superseded by a newer source result";
     case "running":
       return "Scouting…";
     case "queued":
@@ -30,14 +50,14 @@ function runOutcome(run: ScoutingRun) {
 export default async function Home({ searchParams }: PageProps<"/">) {
   await connection();
   const { view, opportunity } = await searchParams;
-  const saved = view === "saved";
-  const activeUrl = saved ? "/?view=saved" : "/";
+  const activeView = views.find(({ value }) => value === view) ?? views[0];
   const selected = z.uuid().safeParse(opportunity);
   const board = configuredBoard();
 
-  const [opportunities, runs, detail] = await Promise.all([
-    listOpportunities(saved),
-    listRuns(),
+  // A terminal run must be followed by reads that can see its committed posting changes.
+  const runs = await listRuns();
+  const [opportunities, detail] = await Promise.all([
+    listOpportunities(activeView.value),
     selected.success ? getOpportunity(selected.data) : undefined,
   ]);
 
@@ -51,32 +71,40 @@ export default async function Home({ searchParams }: PageProps<"/">) {
 
       <main className="wrap dashboard">
         <h1 className="page-title">Opportunities</h1>
-        <p className="intro">Discover open roles and save the ones you want to revisit.</p>
+        <p className="intro">Scout Greenhouse and review opportunities at your own pace.</p>
 
         <div className="columns">
           <section aria-label="Opportunities">
             <nav className="tabs" aria-label="Opportunity views">
-              <Link href="/" aria-current={saved ? undefined : "page"}>Awaiting assessment</Link>
-              <Link href="/?view=saved" aria-current={saved ? "page" : undefined}>Saved</Link>
+              {views.map(({ href, label }) => (
+                <Link key={href} href={href} aria-current={href === activeView.href ? "page" : undefined}>
+                  {label}
+                </Link>
+              ))}
             </nav>
 
             {opportunities.length === 0 ? (
-              <p className="empty">
-                {saved ? "No saved opportunities yet." : "No opportunities awaiting assessment."}
-              </p>
+              <p className="empty">{activeView.empty}</p>
             ) : (
               <ul className="postings">
                 {opportunities.map((item) => (
                   <li key={item.id} className="posting">
                     <h2>
                       <Link
-                        href={{ pathname: "/", query: { ...(saved ? { view: "saved" } : {}), opportunity: item.id } }}
+                        href={{ pathname: "/", query: { view: activeView.value ?? undefined, opportunity: item.id } }}
                         scroll={false}
                       >
                         {item.title}
                       </Link>
                     </h2>
-                    {saved ? null : <span className="badge">Assessment pending</span>}
+                    <div className="badges">
+                      {activeView.value === null && <span className="badge">Assessment pending</span>}
+                      {(activeView.value !== null || item.availability !== "open") && (
+                        <span className="badge availability" data-state={item.availability}>
+                          {availabilityLabels[item.availability]}
+                        </span>
+                      )}
+                    </div>
                     <p className="muted">{item.company_name}{item.location && ` · ${item.location}`}</p>
                   </li>
                 ))}
@@ -114,9 +142,14 @@ export default async function Home({ searchParams }: PageProps<"/">) {
       </main>
 
       {detail && (
-        <Drawer closeUrl={activeUrl}>
+        <Drawer closeUrl={activeView.href}>
           <div className="drawer-content">
-            <span className="badge">Assessment pending</span>
+            <div className="badges">
+              <span className="badge">Assessment pending</span>
+              <span className="badge availability" data-state={detail.availability}>
+                {availabilityLabels[detail.availability]}
+              </span>
+            </div>
             <h2 id="opportunity-title">{detail.title}</h2>
             <p className="muted">{detail.company_name}{detail.location && ` · ${detail.location}`}</p>
 
@@ -127,11 +160,16 @@ export default async function Home({ searchParams }: PageProps<"/">) {
               )}
             </div>
 
-            <div aria-live="polite">
-              {detail.saved ? <span className="badge">Saved</span> : (
-                <form action={save.bind(null, detail.id)}><button>Save opportunity</button></form>
-              )}
+            <div role="status">
+              {detail.decision && <span className="badge review-status">{reviewDecisions[detail.decision].label}</span>}
             </div>
+            <form className="review-actions" action={review.bind(null, detail.id)}>
+              {Object.entries(reviewDecisions).map(([decision, { action }]) => (
+                <button key={decision} name="decision" value={decision} className={decision === "saved" ? undefined : "secondary"}>
+                  {action}
+                </button>
+              ))}
+            </form>
 
             <section className="description" aria-labelledby="description-title">
               <h3 id="description-title">Job description</h3>
