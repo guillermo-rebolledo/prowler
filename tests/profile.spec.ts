@@ -76,10 +76,21 @@ test("the job seeker imports, edits, and approves a Candidate Profile", async ({
   await expect(fact("GraphQL")).toBeVisible();
 
   const current = factItem(page, "Staff Product Engineer at Fixture Studio · Mar 2021–present");
-  await current.getByText("LinkedIn export · evidence").click();
+  const evidence = current.getByText("LinkedIn export · evidence");
+  const contentTransition = () => evidence.evaluate(summary =>
+    getComputedStyle(summary.parentElement!, "::details-content").transitionProperty);
+  await evidence.click();
+  await expect.poll(contentTransition).toContain("height");
+  expect(await contentTransition()).toContain("opacity");
   await expect(current.getByText("Led the design systems team, shipping an accessible component library."))
     .toBeVisible();
   await expect(current.getByText("Positions.csv")).toBeVisible();
+  await evidence.press("Enter");
+  await expect(current.getByText("Positions.csv")).toBeHidden();
+  await evidence.press("Space");
+  await expect(current.getByText("Positions.csv")).toBeVisible();
+  expect(await contentTransition()).toBe("none");
+  expect(await current.evaluate(row => row.getAnimations({ subtree: true }).length)).toBe(0);
 
   const username = page.getByLabel("GitHub username");
   await username.fill("invalid username");

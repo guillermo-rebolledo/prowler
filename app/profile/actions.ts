@@ -153,6 +153,8 @@ export async function removeAllFacts(ids: string[]) {
 }
 
 export async function approve() {
-  if (await approveProfile()) await requestReassessment();
+  const approved = await approveProfile();
+  if (approved) await requestReassessment();
   refresh();
+  return { approved };
 }

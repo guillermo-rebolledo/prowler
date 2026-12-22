@@ -174,6 +174,13 @@ test("review decisions follow an Opportunity through a Greenhouse refresh", asyn
     await expect(greenhouseRuns.getByText("Scouting…", { exact: true })).toBeVisible();
     await expect(scoutButton).toBeDisabled();
     await expect(otherTab.getByText("Scouting is in progress.")).toBeVisible();
+    const sweepCount = () => scoutButton.evaluate(button =>
+      button.getAnimations({ subtree: true }).filter(animation =>
+        animation.effect?.getTiming().iterations === Infinity).length);
+    await expect.poll(sweepCount).toBe(1);
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await expect.poll(sweepCount).toBe(0);
+    await page.emulateMedia({ reducedMotion: "no-preference" });
     await expect(greenhouseRuns).toHaveCount(previous + 1);
   } finally {
     await request.post("http://127.0.0.1:3147/release");
@@ -181,7 +188,7 @@ test("review decisions follow an Opportunity through a Greenhouse refresh", asyn
   await page.bringToFront();
   await expect(greenhouseRuns.first().getByText("Succeeded · 0 postings")).toBeVisible({ timeout: 20_000 });
   await expect(page.getByText("Scout now available at")).toBeVisible();
-
+  expect(await scoutButton.evaluate(button => button.getAnimations({ subtree: true }).length)).toBe(0);
 });
 
 // Runs after the review test in this file, so earlier postings already carry Review Decisions.
