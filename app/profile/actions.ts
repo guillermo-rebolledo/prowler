@@ -3,7 +3,7 @@
 import { refresh } from "next/cache";
 import { extractTextItems, getDocumentProxy } from "unpdf";
 import { z } from "zod";
-import { approveProfile, editProfileFacts, importProfileFacts, removeProfileFacts } from "../../lib/db";
+import { approveProfile, importProfileFacts, removeProfileFacts, saveProfileFacts } from "../../lib/db";
 import { fetchRepositories, githubLogin } from "../../lib/github";
 import { pdfResumeText } from "../../lib/pdf-resume";
 import {
@@ -112,7 +112,7 @@ export async function saveFact(id: string, form: FormData) {
   const fact = factText.safeParse(form.get("fact"));
   if (!factId.safeParse(id).success) return;
 
-  if (fact.success) await editProfileFacts([{ id, fact: fact.data }]);
+  if (fact.success) await saveProfileFacts([{ id, fact: fact.data }]);
   // Always re-render: a rejected edit must show the stored fact again, not the typed text.
   refresh();
 }
@@ -124,13 +124,17 @@ export async function removeFact(id: string) {
   refresh();
 }
 
-export async function saveAllFacts(form: FormData) {
+export async function saveAllFacts(form: FormData, draftIds: string[]) {
   const edits = z.record(factId, factText).safeParse(Object.fromEntries(form));
-  if (!edits.success) return "Each fact needs 1 to 300 characters. Review your edits and try again.";
+  const drafts = z.array(factId).safeParse(draftIds);
+  if (!edits.success || !drafts.success) {
+    return "Each fact needs 1 to 300 characters. Review your edits and try again.";
+  }
 
-  const facts = Object.entries(edits.data).map(([id, fact]) => ({ id, fact }));
+  const ids = new Set([...drafts.data, ...Object.keys(edits.data)]);
+  const facts = [...ids].map((id) => ({ id, fact: edits.data[id] }));
   if (facts.length === 0) return "No changes to save.";
-  const saved = await editProfileFacts(facts);
+  const saved = await saveProfileFacts(facts);
   refresh();
   if (saved === 0) return "No changes to save.";
   return `Saved ${saved} ${saved === 1 ? "fact" : "facts"}.`;

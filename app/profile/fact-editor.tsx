@@ -10,17 +10,20 @@ export function FactEditor({ children }: { children: ReactNode }) {
 
   function saveAll() {
     const edits = new FormData();
+    const drafts: string[] = [];
     for (const field of facts.current?.querySelectorAll<HTMLTextAreaElement>("textarea[data-fact-id]") ?? []) {
       const id = field.dataset.factId;
-      if (id && field.value !== field.defaultValue) edits.set(id, field.value);
+      if (!id) continue;
+      if (field.value !== field.defaultValue) edits.set(id, field.value);
+      else if (field.dataset.factStatus === "draft") drafts.push(id);
     }
-    startTransition(async () => setMessage(await saveAllFacts(edits)));
+    startTransition(async () => setMessage(await saveAllFacts(edits, drafts)));
   }
 
   function removeAll() {
     const ids = [...facts.current?.querySelectorAll<HTMLElement>("[data-fact-id]") ?? []]
       .flatMap((field) => field.dataset.factId ? [field.dataset.factId] : []);
-    if (!ids.length || !window.confirm("Remove all draft and approved facts from the Candidate Profile?")) return;
+    if (!ids.length || !window.confirm("Remove all facts from the Candidate Profile?")) return;
     setMessage("");
     startTransition(async () => removeAllFacts(ids));
   }

@@ -42,7 +42,7 @@ export type OpportunityDetail = Opportunity & {
   source_url: string;
 };
 
-export type ProfileFactStatus = "draft" | "approved";
+export type ProfileFactStatus = "draft" | "saved" | "approved";
 
 export type ProfileFact = ProfileFactInput & {
   id: string;
@@ -78,14 +78,15 @@ export async function importProfileFacts(facts: ProfileFactInput[]) {
   return result.rowCount ?? 0;
 }
 
-/** Editing returns a fact to draft, so matching only ever reads text the job seeker approved. */
-export async function editProfileFacts(edits: { id: string; fact: string }[]) {
+/** Store reviewed drafts and edits. A changed approved fact needs approval again. */
+export async function saveProfileFacts(facts: { id: string; fact?: string }[]) {
   const result = await database().query(
     `UPDATE candidate_profile_facts AS target
-     SET fact = input.fact, status = 'draft', approved_at = NULL
+     SET fact = COALESCE(input.fact, target.fact), status = 'saved', approved_at = NULL
      FROM jsonb_to_recordset($2::jsonb) AS input(id uuid, fact text)
-     WHERE target.job_seeker_id = $1 AND target.id = input.id AND target.fact <> input.fact`,
-    [jobSeekerId, JSON.stringify(edits)],
+     WHERE target.job_seeker_id = $1 AND target.id = input.id
+       AND (target.status = 'draft' OR target.fact <> input.fact)`,
+    [jobSeekerId, JSON.stringify(facts)],
   );
   return result.rowCount ?? 0;
 }
@@ -93,7 +94,7 @@ export async function editProfileFacts(edits: { id: string; fact: string }[]) {
 export async function approveProfile() {
   const result = await database().query(
     `UPDATE candidate_profile_facts SET status = 'approved', approved_at = now()
-     WHERE job_seeker_id = $1 AND status = 'draft'`,
+     WHERE job_seeker_id = $1 AND status IN ('draft', 'saved')`,
     [jobSeekerId],
   );
 

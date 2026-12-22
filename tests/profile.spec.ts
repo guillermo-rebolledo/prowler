@@ -91,8 +91,10 @@ test("the job seeker imports, edits, and approves a Candidate Profile", async ({
   const skillsFact = factItem(page, "TypeScript, PostgreSQL, Next.js");
   await skillsFact.getByRole("textbox").fill("TypeScript, PostgreSQL, Next.js, Playwright");
   await skillsFact.getByRole("button", { name: "Save fact" }).click();
-  const edited = factItem(page, "TypeScript, PostgreSQL, Next.js, Playwright");
+  const saved = page.getByRole("region", { name: "Saved facts" });
+  const edited = factItem(page, "TypeScript, PostgreSQL, Next.js, Playwright", saved);
   await expect(edited).toBeVisible();
+  await expect(fact("TypeScript, PostgreSQL, Next.js, Playwright")).toHaveCount(0);
   await edited.getByText("Résumé · evidence").click();
   await expect(edited.getByText("TypeScript, PostgreSQL, Next.js", { exact: true })).toBeVisible();
 
@@ -100,6 +102,7 @@ test("the job seeker imports, edits, and approves a Candidate Profile", async ({
   await page.getByRole("button", { name: "Approve profile" }).click();
   await expect(page.getByText(/approved facts are eligible for matching/)).toBeVisible();
   await expect(draft).toHaveCount(0);
+  await expect(saved).toHaveCount(0);
 
   const approved = page.getByRole("region", { name: "Approved facts" });
   await expect(approved.getByRole("textbox", { name: "GitHub repository prowler · TypeScript" })).toBeVisible();
@@ -112,9 +115,9 @@ test("the job seeker imports, edits, and approves a Candidate Profile", async ({
   const approvedSkills = factItem(page, "TypeScript, PostgreSQL, Next.js, Playwright");
   await approvedSkills.getByRole("textbox").fill("TypeScript, PostgreSQL, Next.js, Playwright, SQL");
   await approvedSkills.getByRole("button", { name: "Save fact" }).click();
-  await expect(draft.getByRole("textbox", { name: "TypeScript, PostgreSQL, Next.js, Playwright, SQL" }))
+  await expect(saved.getByRole("textbox", { name: "TypeScript, PostgreSQL, Next.js, Playwright, SQL" }))
     .toBeVisible();
-  await expect(page.getByText(/draft fact is not eligible for matching/)).toBeVisible();
+  await expect(page.getByText(/saved fact awaits approval/)).toBeVisible();
 });
 
 test("the job seeker reviews a multi-page PDF résumé and keeps their profile after rejected uploads", async ({ page }) => {
@@ -142,17 +145,23 @@ test("the job seeker reviews a multi-page PDF résumé and keeps their profile a
   const item = factItem(page, secondPage, drafts);
   await item.getByRole("textbox").fill("Maintained PostgreSQL services.");
   await item.getByRole("button", { name: "Save fact" }).click();
-  await expect(drafts.getByRole("textbox", { name: "Maintained PostgreSQL services." })).toBeVisible();
-  await expect(page.getByText(/draft facts are not eligible for matching/)).toBeVisible();
-  await expect(page.getByRole("region", { name: "Approved facts" })
-    .getByRole("textbox", { name: "Maintained PostgreSQL services." }))
-    .toHaveCount(0);
+  const saved = page.getByRole("region", { name: "Saved facts" });
+  const approved = page.getByRole("region", { name: "Approved facts" });
+  await expect(saved.getByRole("textbox", { name: "Maintained PostgreSQL services." })).toBeVisible();
+  await expect(drafts.getByRole("textbox")).toHaveCount(4);
 
-  await page.getByRole("button", { name: "Approve profile" }).click();
+  const saveAll = page.getByRole("button", { name: "Save all facts" });
+  await saveAll.click();
+  await expect(page.getByRole("status").filter({ hasText: "Saved 4 facts." })).toBeVisible();
+  await page.reload();
   await expect(drafts).toHaveCount(0);
+  await expect(saved.getByRole("textbox", { name: "Figma", exact: true })).toBeVisible();
+  await expect(approved.getByRole("textbox", { name: "Figma", exact: true })).toHaveCount(0);
+  await page.getByRole("button", { name: "Approve profile" }).click();
+  await expect(saved).toHaveCount(0);
   await page.reload();
 
-  const approved = page.getByRole("region", { name: "Approved facts" });
+  await expect(approved.getByRole("textbox", { name: "Figma", exact: true })).toBeVisible();
   const edited = factItem(page, "Maintained PostgreSQL services.", approved);
   await edited.getByText("Résumé · evidence").click();
   await expect(edited.getByText(secondPage)).toBeVisible();
@@ -179,18 +188,19 @@ test("the job seeker reviews a multi-page PDF résumé and keeps their profile a
   await edited.getByRole("textbox").fill("Maintained production PostgreSQL services.");
   await approved.getByRole("textbox", { name: "Platform Engineer at Paper Trail", exact: true })
     .fill("Platform Engineer at Paper Trail Studio");
-  await page.getByRole("button", { name: "Save all facts" }).click();
+  await saveAll.click();
   await expect(page.getByRole("status").filter({ hasText: "Saved 2 facts." })).toBeVisible();
   await page.reload();
-  await expect(drafts.getByRole("textbox")).toHaveCount(2);
-  await expect(drafts.getByRole("textbox", { name: "Maintained production PostgreSQL services." })).toBeVisible();
-  await expect(drafts.getByRole("textbox", { name: "Platform Engineer at Paper Trail Studio" })).toBeVisible();
+  await expect(drafts).toHaveCount(0);
+  await expect(saved.getByRole("textbox")).toHaveCount(2);
+  await expect(saved.getByRole("textbox", { name: "Maintained production PostgreSQL services." })).toBeVisible();
+  await expect(saved.getByRole("textbox", { name: "Platform Engineer at Paper Trail Studio" })).toBeVisible();
   await expect(approved.getByRole("textbox")).toHaveCount(approvedCount - 2);
 
   const removeAll = page.getByRole("button", { name: "Remove all facts" });
   page.once("dialog", (dialog) => dialog.dismiss());
   await removeAll.click();
-  await expect(drafts.getByRole("textbox")).toHaveCount(2);
+  await expect(saved.getByRole("textbox")).toHaveCount(2);
   page.once("dialog", (dialog) => dialog.accept());
   await removeAll.click();
   await expect(page.getByText("No profile facts yet.")).toBeVisible();

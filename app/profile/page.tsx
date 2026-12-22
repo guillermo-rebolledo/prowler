@@ -26,6 +26,7 @@ function Facts({ label, facts }: { label: string; facts: ProfileFact[] }) {
                 defaultValue={item.fact}
                 aria-label={item.fact}
                 data-fact-id={item.id}
+                data-fact-status={item.status}
               />
               <div className="fact-actions">
                 <button className="secondary">Save fact</button>
@@ -52,6 +53,7 @@ export default async function Profile({ searchParams }: PageProps<"/profile">) {
     owner ? fetchRepositories(owner) : undefined,
   ]);
   const drafts = facts.filter(({ status }) => status === "draft");
+  const saved = facts.filter(({ status }) => status === "saved");
   const approved = facts.filter(({ status }) => status === "approved");
 
   return (
@@ -70,12 +72,12 @@ export default async function Profile({ searchParams }: PageProps<"/profile">) {
                 ? "No facts are approved, so matching stays paused."
                 : `${approved.length} approved ${approved.length === 1 ? "fact is" : "facts are"} eligible for matching.`}
             </p>
-            {drafts.length > 0 && (
+            {(drafts.length > 0 || saved.length > 0) && (
               <form action={approve}>
                 <p className="muted">
-                  {drafts.length} draft {drafts.length === 1 ? "fact is" : "facts are"} not eligible for
-                  matching until you approve {drafts.length === 1 ? "it" : "them"}. Remove anything wrong,
-                  and any contact details, first.
+                  {drafts.length > 0 && `${drafts.length} unsaved ${drafts.length === 1 ? "draft" : "drafts"}. `}
+                  {saved.length > 0 && `${saved.length} saved ${saved.length === 1 ? "fact awaits" : "facts await"} approval. `}
+                  Check facts and remove any contact details before approving.
                 </p>
                 <button>Approve profile</button>
               </form>
@@ -85,6 +87,7 @@ export default async function Profile({ searchParams }: PageProps<"/profile">) {
           {facts.length === 0 ? <p className="empty">No profile facts yet.</p> : (
             <FactEditor>
               {drafts.length > 0 && <Facts label="Draft facts" facts={drafts} />}
+              {saved.length > 0 && <Facts label="Saved facts" facts={saved} />}
               {approved.length > 0 && <Facts label="Approved facts" facts={approved} />}
             </FactEditor>
           )}
