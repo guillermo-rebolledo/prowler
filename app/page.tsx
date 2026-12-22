@@ -1,5 +1,6 @@
 import { Bookmark, ChevronRight, CircleSlash, Clock3, Inbox, ListFilter, Radar, Timer, X } from "lucide-react";
 import Link from "next/link";
+import type { ReactNode } from "react";
 import { connection } from "next/server";
 import { z } from "zod";
 import { Badge } from "@/components/ui/badge";
@@ -35,10 +36,14 @@ const views = [
 ] as const;
 
 const reviewDecisions = {
-  saved: { icon: Bookmark, label: "Saved", action: "Save opportunity" },
+  saved: {
+    icon: Bookmark,
+    label: "Saved",
+    action: <span>Save<span className="max-sm:sr-only"> opportunity</span></span>,
+  },
   later: { icon: Clock3, label: "Review later", action: "Review later" },
   dismissed: { icon: X, label: "Dismissed", action: "Dismiss" },
-} satisfies Record<ReviewDecision, { label: string; action: string; icon: typeof Bookmark }>;
+} satisfies Record<ReviewDecision, { label: string; action: ReactNode; icon: typeof Bookmark }>;
 
 const availabilityBadges = {
   open: { label: "Open", variant: "secondary" },
@@ -353,7 +358,7 @@ export default async function Home({ searchParams }: PageProps<"/">) {
                     variant={decision === "saved" ? "default" : "outline"}
                   >
                     <Icon aria-hidden className="max-sm:hidden" />
-                    {decision === "saved" ? <span>Save<span className="max-sm:sr-only"> opportunity</span></span> : action}
+                    {action}
                   </Button>
                 ))}
               </form>

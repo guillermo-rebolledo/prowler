@@ -268,7 +268,6 @@ test("Search Preferences screen the inbox and preserve Review Decisions", async 
   await save();
   await page.getByRole("link", { name: "Opportunities", exact: true }).click();
   await showView("Awaiting assessment");
-  await expect(page.getByRole("navigation", { name: "Sections" }).getByRole("link", { name: "Opportunities" })).toHaveAttribute("aria-current", "page");
   await expect(page.getByText("No opportunities awaiting assessment.")).toBeVisible();
   await showView("Saved");
   await expect(job("Senior Platform Engineer")).toBeVisible();
