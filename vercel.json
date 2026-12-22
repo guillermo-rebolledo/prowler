@@ -1,0 +1,14 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "functions": {
+    "app/api/scout/scheduled/route.ts": {
+      "experimentalTriggers": [{ "type": "queue/v2beta", "topic": "daily-scouting" }]
+    }
+  },
+  "schedules": {
+    "daily-scouting": {
+      "schedule": "0 12 * * *",
+      "topic": "daily-scouting"
+    }
+  }
+}

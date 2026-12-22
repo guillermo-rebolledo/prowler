@@ -6,16 +6,16 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Empty, EmptyDescription } from "@/components/ui/empty";
 import { cn } from "@/lib/utils";
-import { getFitAssessments, getMatchingContext, getOpportunity, listOpportunities, listRuns, type ReviewDecision, type ScoutingRun } from "../lib/db";
+import { getFitAssessments, getMatchingContext, getOpportunity, getScoutingStatus, lastSuccessfulFetches, listOpportunities, listSourceResults, type ReviewDecision, type ScoutingSourceResult } from "../lib/db";
 import { matchingInput, type FitAssessment, type FitRating } from "../lib/fit";
-import { configuredBoard } from "../lib/greenhouse";
+import { configuredScoutingSources } from "../lib/start-scouting";
 import { criterionLabels } from "../lib/preferences";
 import { isScreenedOut, screen, type CriterionResult } from "../lib/screening";
-import { review, scoutNow } from "./actions";
+import { review } from "./actions";
 import { Dashboard } from "./dashboard";
 import { Drawer } from "./drawer";
 import { RefreshRuns } from "./refresh-runs";
-import { ScoutButton } from "./scout-button";
+import { ScoutForm } from "./scout-form";
 import descriptionStyles from "./job-description.module.css";
 
 const dateFormat = new Intl.DateTimeFormat("en", {
@@ -135,7 +135,7 @@ function CriteriaEvidence({ results, facts }: { results: CriterionResult[]; fact
   );
 }
 
-function runOutcome(run: ScoutingRun) {
+function sourceOutcome(run: ScoutingSourceResult) {
   if (run.assessment_pending) return `Assessing fits · ${run.posting_count} postings fetched`;
   switch (run.status) {
     case "succeeded":
@@ -156,10 +156,12 @@ export default async function Home({ searchParams }: PageProps<"/">) {
   const { view, opportunity } = await searchParams;
   const activeView = views.find(({ value }) => value === view) ?? views[0];
   const selected = z.uuid().safeParse(opportunity);
-  const board = configuredBoard();
+  const sources = configuredScoutingSources();
+  const board = sources.find(({ source }) => source === "greenhouse");
 
   // A terminal run must be followed by reads that can see its committed posting changes.
-  const runs = await listRuns();
+  const { active: activeRun, cooldownUntil } = await getScoutingStatus();
+  const [sourceResults, lastFetches] = await Promise.all([listSourceResults(), lastSuccessfulFetches()]);
   const [listed, detail, context] = await Promise.all([
     listOpportunities(activeView.decision),
     selected.success ? getOpportunity(selected.data) : undefined,
@@ -194,7 +196,6 @@ export default async function Home({ searchParams }: PageProps<"/">) {
   const detailAssessment = detail && assessments.get(detail.id);
   const criteriaResults = detail ? results.get(detail.id) ?? [] : [];
 
-  const activeRun = runs.some((run) => run.assessment_pending || run.status === "queued" || run.status === "running");
   const awaitingReassessment = Boolean(process.env.OPENAI_API_KEY) && assessmentKeys.some(({ id }) =>
     postings.get(id)?.availability !== "closed" && !assessments.has(id));
 
@@ -257,34 +258,56 @@ export default async function Home({ searchParams }: PageProps<"/">) {
             <CardHeader>
               <CardTitle><h2 id="scouting-title">Scouting</h2></CardTitle>
               <CardDescription className="wrap-anywhere">
-                {board ? `Hacker News and Greenhouse · ${board.token}` : "Hacker News"}
+                {board ? `Hacker News and Greenhouse · ${board.boardToken}` : "Hacker News"}
               </CardDescription>
             </CardHeader>
             <CardContent className="flex flex-col gap-4">
-              <form action={scoutNow}><ScoutButton disabled={activeRun} /></form>
+              <div className="space-y-2">
+                <ScoutForm disabled={activeRun || Boolean(cooldownUntil)} />
+                <p className="empty:hidden text-sm text-muted-foreground" role="status">
+                  {activeRun ? "Scouting is in progress." : cooldownUntil && (
+                    <>Scout now available at <time dateTime={cooldownUntil.toISOString()}>{dateFormat.format(cooldownUntil)} UTC</time>.</>
+                  )}
+                </p>
+              </div>
+              <dl className="space-y-2 text-sm">
+                {sources.map(({ label, source, boardToken }) => {
+                  const checkedAt = lastFetches.find((row) => row.source === source && row.board_token === boardToken)?.checked_at;
+                  return (
+                    <div key={source}>
+                      <dt className="font-medium">{label} last successful fetch</dt>
+                      <dd className="text-muted-foreground">
+                        {checkedAt ? <time dateTime={checkedAt.toISOString()}>{dateFormat.format(checkedAt)} UTC</time> : "No successful fetch yet."}
+                      </dd>
+                    </div>
+                  );
+                })}
+              </dl>
               <section aria-labelledby="runs-title">
-                <h3 id="runs-title" className="font-semibold">Recent runs</h3>
+                <h3 id="runs-title" className="font-semibold">Recent source results</h3>
                 <div aria-live="polite">
-                  {runs.length === 0 ? (
+                  {sourceResults.length === 0 ? (
                     <p className="mt-2 text-muted-foreground">No scouting runs yet.</p>
                   ) : (
                     <ol role="list" className="mt-2 divide-y border-t">
-                      {runs.map((run) => (
+                      {sourceResults.map((run) => (
                         <li key={run.id} className="flex flex-col gap-1 py-2 wrap-anywhere">
                           <div className="flex flex-wrap justify-between gap-x-2 text-xs text-muted-foreground">
-                            <span>{run.source === "greenhouse" ? `Greenhouse · ${run.board_token}` : "Hacker News"}</span>
+                            <span>
+                              {run.source === "greenhouse" ? `Greenhouse · ${run.board_token}` : "Hacker News"}
+                              {run.trigger && ` · ${run.trigger === "scheduled" ? "Scheduled" : "Manual"}`}
+                            </span>
                             <time dateTime={run.requested_at.toISOString()}>{dateFormat.format(run.requested_at)} UTC</time>
                           </div>
-                          <p className={cn(run.status === "failed" && "text-destructive")}>{runOutcome(run)}</p>
+                          <p className={cn(run.status === "failed" && "text-destructive")}>{sourceOutcome(run)}</p>
                         </li>
                       ))}
                     </ol>
                   )}
                 </div>
               </section>
-              {(activeRun || awaitingReassessment) && (
-                <RefreshRuns durationMs={activeRun ? undefined : 20_000} />
-              )}
+              <RefreshRuns active={activeRun} awaitingReassessment={awaitingReassessment}
+                cooldownUntil={cooldownUntil?.getTime()} />
             </CardContent>
           </Card>
         </aside>
