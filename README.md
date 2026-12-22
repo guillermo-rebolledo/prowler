@@ -1,0 +1,30 @@
+<img src="assets/icon.svg" width="64" height="64" alt="">
+
+# Prowler
+
+Prowler is a private, single-user app for scouting tech jobs. **Scout now** starts a durable workflow that fetches a configured Greenhouse board. Open an Opportunity to read the job description and visit the original listing. Save it to find it again in the Saved view.
+
+## Local development
+
+Use Node.js 24 and PostgreSQL. Copy `.env.example` to `.env.local`, set `DATABASE_URL`, and set `GREENHOUSE_BOARD_TOKEN` to the employer token in its Greenhouse board URL. Set `GREENHOUSE_COMPANY_WEBSITE` when the employer's website is known. The app takes the employer's name from the Greenhouse board API.
+
+```sh
+npm ci
+npm run db:migrate
+npm run dev
+```
+
+Open [localhost:3000](http://localhost:3000). The Workflow SDK runs workflows locally in development.
+
+Run the browser test against a fresh, disposable PostgreSQL database. The test starts Next.js, the local workflow runtime, and a controlled Greenhouse fixture on loopback.
+
+```sh
+npx playwright install chromium
+TEST_DATABASE_URL=postgres://localhost/prowler_test npm test
+```
+
+## Private deployment
+
+Use a Vercel Pro project that only the job seeker can access. Enable **Vercel Authentication** with **All Deployments** protection before deploying. Check the production URL in a signed-out session to verify it asks for authentication. A shared Vercel project requires an app-level sign-in restricted to the job seeker before deployment. [Vercel Authentication](https://vercel.com/docs/deployment-protection/methods-to-protect-deployments/vercel-authentication)
+
+Connect a Neon Free database and set the production `DATABASE_URL`, `GREENHOUSE_BOARD_TOKEN`, and optional `GREENHOUSE_COMPANY_WEBSITE`. Run `npm run db:migrate` with the production database connection string before deploying. Give previews their own database if you enable them. The Next.js build generates the endpoints used by Vercel Workflows. [Workflow SDK for Next.js](https://workflow-sdk.dev/docs/getting-started/next)
