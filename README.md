@@ -42,3 +42,5 @@ Use a Vercel Pro project that only the job seeker can access. Enable **Vercel Au
 Connect a Neon Free database and set the production `DATABASE_URL`, `GREENHOUSE_BOARD_TOKEN`, and optional `GREENHOUSE_COMPANY_WEBSITE`. Set `OPENAI_API_KEY` to enable matching. Run `npm run db:migrate` with the production database connection string before deploying. Give previews their own database if you enable them. The Next.js build generates the endpoints used by Vercel Workflows. [Workflow SDK for Next.js](https://workflow-sdk.dev/docs/getting-started/next)
 
 The daily Vercel Schedule publishes to the `daily-scouting` queue. If another Scouting Run is active, the queue retries delivery. Use **Run Schedule** on a preview with a disposable database to verify the hosted trigger before promoting it. [Vercel Schedules and Workflows](https://vercel.com/docs/schedules/workflows)
+
+See the [private release verification](docs/private-release-verification.md) for the production check and first-week measures.
