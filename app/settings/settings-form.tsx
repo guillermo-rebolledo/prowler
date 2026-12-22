@@ -18,8 +18,8 @@ export function SettingsForm({ children }: { children: ReactNode }) {
         event.preventDefault();
         const form = new FormData(event.currentTarget);
         startTransition(async () => {
-          const saved = await saveSettings(form);
-          startTransition(() => setResult(saved));
+          const outcome = await saveSettings(form);
+          startTransition(() => setResult(outcome));
         });
       }}
     >

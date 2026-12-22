@@ -40,7 +40,9 @@ export const countries = letters
   })
   .sort((a, b) => a.name.localeCompare(b.name, "en"));
 
-const levelWords = new Set(["intern", "junior", "jr", "mid", "level", "senior", "sr", "staff", "principal", "lead"]);
+const levelWords = new Set([
+  "intern", "internship", "junior", "jr", "entry", "mid", "intermediate", "level", "senior", "sr", "staff", "principal", "lead",
+]);
 const fillerWords = new Set(["of", "the", "and", "for", "in", "to", "a", "an", "at", "or"]);
 
 /** The words that name a role. Seniority is its own criterion, so level words are left out. */

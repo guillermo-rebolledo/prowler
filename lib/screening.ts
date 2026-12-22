@@ -56,9 +56,7 @@ function judge(mentions: Mention[], accepted: ReadonlySet<string>): Verdict {
 
 function readSentences(html: string) {
   return decodeHTML(html.replace(/<(?:br|\/(?:p|div|li|h\d|tr|td|th|blockquote))\b[^>]*>/gi, "\n").replace(/<[^>]*>/g, ""))
-    .replace(/\bU\.\s?S\.(?:\s?A\.)?/g, "US")
-    .replace(/\bU\.\s?K\./g, "UK")
-    .split(/\n|(?<=[.!?])\s+/)
+    .split(/\n|(?<=[.!?])(?<!\bU\.S\.|\bU\.K\.|\bU\.S\.A\.)\s+/)
     .map((sentence) => sentence.replace(/\s+/g, " ").trim())
     .filter(Boolean);
 }
@@ -67,33 +65,57 @@ function shorten(text: string) {
   return text.length > 240 ? `${text.slice(0, 239)}…` : text;
 }
 
+/** Kinds of work a title can name outright. Technical titles overlap too much to split further. */
+const workFamilies = [
+  /\b(?:engineer|engineering|developer|dev|programmer|architect|sre|sde|swe|scientist|researcher|analyst|data|software|technical staff)\b/i,
+  /\b(?:designer|design|ux|ui)\b/i,
+  /\b(?:product|program|project) (?:manager|management|owner)\b/i,
+  /\b(?:sales|account (?:executive|manager)|(?:business|sales) development)\b/i,
+  /\b(?:marketing|marketer)\b/i,
+  /\b(?:counsel|attorney|lawyer|paralegal)\b/i,
+  /\b(?:accountant|accounting|payroll|treasury|bookkeeper)\b/i,
+  /\b(?:recruiter|recruiting|recruitment|sourcer)\b/i,
+];
+
+function families(title: string) {
+  return new Set(workFamilies.filter((family) => family.test(title)));
+}
+
+/** A conflict needs a title that names another kind of work. Unfamiliar titles stay unresolved. */
 function roleStatements(title: string, roles: string[]): Statement[] {
   const words = new Set(roleWords(title));
   const stem = (word: string) => word.replace(/ing$/, "");
   const stems = new Set([...words].map(stem));
   const wanted = roles.map(roleWords);
+  const named = families(title);
+  const otherWork = named.size > 0 && roles.every((role) => {
+    const sought = families(role);
+    return sought.size > 0 && sought.isDisjointFrom(named);
+  });
+  const related = wanted.some((role) => role.some((word) => stems.has(stem(word))));
   const verdict = wanted.some((role) => role.every((word) => words.has(word))) ? "match"
-    // A shared word, as in Software Engineer and Frontend Engineer, leaves room for judgment.
-    : wanted.some((role) => role.some((word) => stems.has(stem(word)))) ? "unresolved" : "conflict";
+    : otherWork && !related ? "conflict" : "unresolved";
   return [{ quote: title, verdict }];
 }
 
 const seniorityPatterns: Record<Seniority, RegExp> = {
   intern: /\b(?:intern|internship)\b(?! program)/i,
   junior: /\b(?:junior|jr|entry[\s-]level|new grad(?:uate)?)\b/i,
-  mid: /\b(?:mid|mid[\s-]?level|intermediate)\b/i,
+  mid: /\b(?:mid(?:[\s-]?(?:level|senior|career))?|intermediate)\b(?![\s-]?(?:market|size|term|stage|funnel|atlantic|west))/i,
   senior: /\b(?:senior|sr)\b/i,
-  staff: /(?<!\bof )(?<!\btechnical )\bstaff\b/i,
+  staff: /(?<!\bof )(?<!\btechnical )\bstaff\b(?=\s*(?:$|[,()/+–—-])|[^,()]*\b(?:engineer|developer|designer|scientist|researcher|architect|analyst|manager)\b)/i,
   principal: /\bprincipal\b/i,
 };
 
 function seniorityStatements(title: string, accepted: Seniority[]): Statement[] {
   const levels = (Object.keys(seniorityPatterns) as Seniority[]).filter((level) => seniorityPatterns[level].test(title));
   if (levels.length === 0) return [];
-  return [{ quote: title, verdict: judge(levels.map((level) => new Set([level])), new Set(accepted)) }];
+  const range = /\b(?:mid|level|junior|jr|senior|sr|staff)\s?\+/i.test(title) || (levels.length > 1 && /\b(?:to|through)\b|[-–—]/.test(title));
+  const verdict = judge(levels.map((level) => new Set([level])), new Set(accepted));
+  return [{ quote: title, verdict: range && verdict === "conflict" ? "unresolved" : verdict }];
 }
 
-const currency = String.raw`(?:[A-Z]{1,2}\$|[$€£]|\b(?:USD|MXN|CAD|EUR|GBP|AUD|SGD|NZD|CHF|INR|BRL)\b)`;
+const currency = String.raw`(?:[A-Z]{1,2}\$|\b(?:USD|MXN|CAD|EUR|GBP|AUD|SGD|NZD|CHF|INR|BRL)\b(?:\s?[$€£])?|[$€£])`;
 const amount = String.raw`\d[\d.,]*\d\s?[kK]?\b`;
 const payPattern = new RegExp(
   String.raw`(${currency})?\s?(${amount})\s?(${currency})?(?:\s*(?:-|–|—|\bto\b|\band\b)\s*(${currency})?\s?(${amount})\s?(${currency})?)?(\s?\+)?`,
@@ -101,6 +123,11 @@ const payPattern = new RegExp(
 );
 const currencyCodes: Record<string, string> = { "$": "USD", "US$": "USD", "MX$": "MXN", "CA$": "CAD", "C$": "CAD", "€": "EUR", "£": "GBP" };
 const payWords = /\b(?:salary|salaries|compensation|pay|base|ote|earnings?|wages?)\b/i;
+const otherMoneyAfter = /^\s*(?:(?:in|of|worth of)\s+)?(?:annual\s+)?(?:sign(?:ing)?|stock|equity|rsus?|options|bonus|relocation|grant)\b/i;
+const floorBefore = /\b(?:from|start\w*(?: at)?|begin\w*(?: at)?|at least|minimum|min|floor|over|above|more than)\b[^.\d]*$/i;
+const floorAfter = /^\W*(?:minimum|min|and (?:up|above)|or more)\b/i;
+/** Pay for some candidates only, such as one country or level. */
+const partialPay = /\b(?:for|if)\b[^.]*\b(?:candidates|applicants|employees|residents|those|you)\b/i;
 const otherMoney = /\b(?:bonus|stipend|budgets?|deals?|revenue|arr|funding|raised|equity|allowance|reimbursement|quota|customers?|401k?)\b/i;
 const shortPeriod = /\b(?:hour|hourly|day|daily|week|weekly|month|monthly|hr)\b/i;
 
@@ -122,14 +149,14 @@ function payStatements(sentences: string[], { minimum, currency: wanted }: { min
       // Greenhouse puts the pay label on the line above the range.
       const labelled = payWords.test(before) || payWords.test(after.slice(0, 40)) || (before.trim().length < 30 && payWords.test(sentences[index - 1] ?? ""));
       const yearly = /^\W{0,3}(?:(?:per|a|each) (?:year|annum)|\/\s?(?:yr|year)|annual(?:ly)?|yearly)\b/i.test(after);
-      if (!(labelled || yearly) || otherMoney.test(before.slice(-50)) || otherMoney.test(after.slice(0, 20))) continue;
+      if (!(labelled || yearly) || otherMoney.test(before.slice(-50)) || otherMoneyAfter.test(after)) continue;
 
       let top = readAmount(high ?? low);
       if (top < 1000 && /k\s*$/i.test(low)) top *= 1000;
-      const openEnded = plus !== undefined || /^\s*(?:and (?:up|above)|or more)\b/i.test(after)
-        || (high === undefined && /\b(?:from|starting(?: at)?|starts at|at least|minimum(?: of)?|over|above|more than)\W*$/i.test(before));
+      const openEnded = plus !== undefined || floorAfter.test(after) || partialPay.test(before)
+        || (high === undefined && floorBefore.test(before));
       const annual = !shortPeriod.test(before) && !shortPeriod.test(after.slice(0, 30)) && top >= 10_000;
-      const codes = new Set(symbols.map((symbol) => currencyCodes[symbol] ?? symbol));
+      const codes = new Set(symbols.map((symbol) => currencyCodes[symbol] ?? symbol.replace(/^([A-Z]{3}).*/, "$1")));
       // "$120,000 CAD" pairs a generic sign with the code that settles it.
       if (codes.size > 1 && symbols.includes("$")) codes.delete("USD");
       const comparable = annual && codes.size === 1 && codes.has(wanted);
@@ -155,7 +182,15 @@ const usStates: Record<string, string> = {
   RI: "Rhode Island", SC: "South Carolina", SD: "South Dakota", TN: "Tennessee", TX: "Texas", UT: "Utah",
   VT: "Vermont", VA: "Virginia", WA: "Washington", WV: "West Virginia", WI: "Wisconsin", WY: "Wyoming",
 };
+/** Two-letter codes other countries use for their own states, as in "Monterrey, NL" and "Perth, WA". */
+const subdivisionCodes: Record<string, string> = {
+  MX: "AG BC BS CM CS CH CO CL DF DG GT GR HG JA EM MI MO NA NL OA PU QT QR SL SI SO TB TM TL VE YU ZA",
+  CA: "AB BC MB NB NL NS NT NU ON PE QC SK YT",
+  AU: "NT SA WA",
+  BR: "AC AL AM AP BA CE DF ES GO MA MG MS MT PA PB PE PI PR RJ RN RO RR RS SC SE SP TO",
+};
 const countryAliases: Record<string, string> = {
+  "U.S.": "US", "U.S.A.": "US", "U.K.": "GB", CAN: "CA", MEX: "MX",
   "United States of America": "US", USA: "US", US: "US", UK: "GB", "Great Britain": "GB", England: "GB", Scotland: "GB",
   Wales: "GB", "Northern Ireland": "GB", UAE: "AE", Turkey: "TR", "Czech Republic": "CZ", "Hong Kong": "HK", Macau: "MO",
   Myanmar: "MM", Burma: "MM", Holland: "NL", "The Netherlands": "NL", "Ivory Coast": "CI", México: "MX", Brasil: "BR", España: "ES",
@@ -164,7 +199,7 @@ const wideAreas = [
   "Europe", "European Union", "EU", "EMEA", "LATAM", "Latin America", "South America", "Central America", "North America",
   "Americas", "APAC", "Asia", "Africa", "Middle East",
 ];
-const worldwide = ["worldwide", "anywhere", "any country", "any location"];
+const worldwide = ["worldwide", "the world", "anywhere", "any country", "any location"];
 
 /** Place name to possible country codes. Georgia can mean either. An empty list marks a region. */
 const places = new Map<string, string[]>();
@@ -180,22 +215,33 @@ for (const area of wideAreas) places.set(area.toLowerCase(), []);
 const placeNames = [...places.keys(), ...worldwide]
   .sort((a, b) => b.length - a.length)
   .map((name) => name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"))
+  .map((name) => name === "anywhere" ? `${name}(?! (?:in|within)\\b)` : name)
   .join("|");
 const placePattern = new RegExp(String.raw`(?<![\p{L}\d])(?:${placeNames})(?![\p{L}\d])`, "giu");
 const stateNames = new Set(Object.values(usStates).map((name) => name.toLowerCase()));
 const countryCodes = new Set(countries.map(({ code }) => code));
 
+/** Text after a place that turns it into a time zone, market, or wish. */
+const notResidence = /^[\s-]*(?:(?:eastern|central|mountain|pacific|east|west|coast|business|working|core|standard)\s+)*(?:hours?|time|time[\s-]?zones?|preferred|preferably|customers?|clients?|markets?)\b/i;
+
 type Place = { mention: Mention; state: boolean };
 
 function readPlaces(text: string, home: string): Place[] {
-  return [...text.matchAll(placePattern)].flatMap(([name]): Place[] => {
+  const known = [...text.matchAll(placePattern)];
+  // An unfamiliar name listed beside a known place, as in "the United States and Guadalajara", could be anywhere.
+  const unfamiliar = [...text.matchAll(/(?:\b(?:and|or)\s+(?:the\s+)?|&\s*)(\p{Lu}[\p{L}.]+)|,\s*([A-Z]{3})(?![\p{L}\d])/gu)]
+    .filter((match) => !known.some((place) => place.index < match.index + match[0].length && place.index + place[0].length > match.index))
+    .map((): Place => ({ mention: null, state: false }));
+  return [...unfamiliar, ...known.flatMap((match): Place[] => {
+    const [name] = match;
     // Short names double as words, as in "us".
     if (name.length <= 3 && name !== name.toUpperCase()) return [];
     const key = name.toLowerCase();
     if (worldwide.includes(key)) return [{ mention: new Set([home]), state: false }];
     const codes = places.get(key) ?? [];
-    return [{ mention: codes.length > 0 ? new Set(codes) : null, state: stateNames.has(key) }];
-  });
+    const residence = codes.length > 0 && !notResidence.test(text.slice(match.index + name.length));
+    return [{ mention: residence ? new Set(codes) : null, state: stateNames.has(key) }];
+  })];
 }
 
 const placeOnly = String.raw`(?<![\p{L}\d])(?:${placeNames})[\s-]+(?:based[\s-]+)?only\b`;
@@ -209,8 +255,11 @@ const placeOnlyPatterns = [
   new RegExp(String.raw`${placeOnly}(?=[\s,-]*(?:remote|role|position|job|candidates?|applicants?|hires?)\b)`, "giu"),
   new RegExp(String.raw`(?<=\b(?:remote|is|are|location|candidates|applicants)\W{1,4})${placeOnly}(?!\s+\p{L})`, "giu"),
 ];
-const benefitWords = /\b(?:401k?|benefits?|insurance|medical|dental|vision|pto|holidays?|leave|stipend)\b/i;
-const negation = /\b(?:not|never|without|no need|don['’]t|doesn['’]t|isn['’]t|needn['’]t|whether)\b/i;
+const benefitWords = /\b(?:salary|compensation|pay|401k?|benefits?|insurance|medical|dental|vision|pto|holidays?|leave|stipend)\b/i;
+const negation = /\b(?:not|never|without|no need|don['’]t|doesn['’]t|isn['’]t|needn['’]t|whether|ideally|preferabl[ey]|prefer(?:red|ence)?)\b/i;
+
+const workFromAnywhere = /\b(?:work|working|live|hire|hiring|remote|remotely)(?: \p{L}+)? from anywhere\b(?! (?:in|within) (?!the world))/iu;
+const worldwidePhrases = new RegExp(String.raw`\b(?:${worldwide.join("|")})\b`, "gi");
 
 /** Where the posting says people may work from. An office city without a country stays unresolved. */
 function locationStatements(posting: Posting, sentences: string[], home: string): Statement[] {
@@ -224,7 +273,8 @@ function locationStatements(posting: Posting, sentences: string[], home: string)
       for (const [, code] of part.matchAll(/,\s*([A-Z]{2})(?![\p{L}\d])/gu)) {
         if (code === "US" || code === "UK") continue;
         // "Bengaluru, IN" and "Gary, IN" share a code.
-        const codes = [...code in usStates ? ["US"] : [], ...countryCodes.has(code) ? [code] : []];
+        const local = subdivisionCodes[home]?.split(" ").includes(code) ? [home] : [];
+        const codes = [...local, ...code in usStates ? ["US"] : [], ...countryCodes.has(code) ? [code] : []];
         if (codes.length > 0) found.push({ mention: new Set(codes), state: code in usStates });
       }
       // "San Francisco, CA" on a remote role names an office, which says nothing about remote countries.
@@ -250,6 +300,13 @@ function locationStatements(posting: Posting, sentences: string[], home: string)
     }
   }
 
+  // The rules above can miss an exception, so a posting that offers the home country elsewhere is not a confirmed conflict.
+  if (combine(statements) === "conflict") {
+    const exception = sentences.find((sentence) => !negation.test(sentence) && (workFromAnywhere.test(sentence)
+      || readPlaces(sentence.replace(worldwidePhrases, ""), home).some(({ mention }) => mention?.isSubsetOf(accepted))));
+    if (exception) statements.push({ quote: shorten(exception), verdict: "unresolved" });
+  }
+
   return statements;
 }
 
@@ -258,10 +315,12 @@ const arrangementWords = new RegExp(String.raw`\b${arrangementWord}\b`, "gi");
 const arrangementPatterns = [
   /\b(?:fully|100%|permanently)[\s-]+remote\b/i,
   new RegExp(String.raw`\b${arrangementWord}[\s,-]+(?:\p{L}+[\s-]+)?(?:role|position|job|opportunity|work arrangement|schedule)\b`, "iu"),
-  /\bhybrid work\b/i,
+  /\bhybrid work(?:ing|place)? (?:model|schedule|environment|policy|arrangement)\b/i,
   new RegExp(String.raw`\b(?:role|position|job|opportunity) (?:is|will be|can be) (?:(?!not\b)\p{L}+ ){0,3}${arrangementWord}\b`, "iu"),
 ];
 const notRemote = /\b(?:not|no|isn['’]t)\s+(?:(?:a|an|fully|currently|eligible for|open to)\s+)*remote\b|\bremote(?: work)? is not\b|\b(?:cannot|can['’]t) be (?:performed|done) remotely\b/i;
+/** Attendance that applies to some people or places only. */
+const conditional = /\b(?:if|unless|options?|optional|may)\b|\bremote(?:ly)?(?: work)? (?:in|from|for|outside)\b/i;
 const officeDays = /\b([1-5]|one|two|three|four|five)\+? days?\s*(?:a|per|each|\/)\s*week\s+(?:in|at|from)\s+(?:\p{L}+\s+){0,4}office\b/iu;
 
 /** "In office" covers both full-time and part-time attendance. */
@@ -277,17 +336,23 @@ function readArrangements(text: string): Mention[] {
 
 function arrangementStatements(posting: Posting, sentences: string[], accepted: ReadonlySet<string>): Statement[] {
   const statements: Statement[] = [];
-  const add = (quote: string, mentions: Mention[]) => {
-    if (mentions.length > 0) statements.push({ quote: shorten(quote), verdict: judge(mentions, accepted) });
+  const add = (quote: string, mentions: Mention[], partial = false) => {
+    if (mentions.length === 0) return;
+    const verdict = judge(mentions, accepted);
+    statements.push({ quote: shorten(quote), verdict: partial && verdict === "conflict" ? "unresolved" : verdict });
   };
 
   add(posting.location ?? "", readArrangements(posting.location ?? ""));
-  add(posting.title, readArrangements(posting.title.match(/(?:[([,–—]|\s-)\s*(?:fully |100% )?(?:remote|hybrid|on-?site)\b.*/i)?.[0] ?? ""));
+  add(posting.title, readArrangements(posting.title.match(/(?:[([,–—]|\s-)\s*(?:fully |100% )?(?:remote|hybrid|on-?site)(?=\s*(?:$|[)\],;|/(–—-]|or\b)).*/i)?.[0] ?? ""));
   for (const sentence of sentences) {
     const days = sentence.match(officeDays)?.[1].toLowerCase();
-    if (notRemote.test(sentence)) add(sentence, [officeWork]);
-    else if (days) add(sentence, [new Set([days === "5" || days === "five" ? "onsite" : "hybrid"])]);
-    else if (arrangementPatterns.some((pattern) => pattern.test(sentence))) add(sentence, readArrangements(sentence));
+    const partial = conditional.test(sentence);
+    if (notRemote.test(sentence)) add(sentence, [officeWork], partial);
+    else if (days) add(sentence, [new Set([days === "5" || days === "five" ? "onsite" : "hybrid"])], partial);
+    else if (arrangementPatterns.some((pattern) => {
+      const match = pattern.exec(sentence);
+      return match && !/\b(?:not|no|never|isn['’]t)\b[^,;]{0,25}$/i.test(sentence.slice(0, match.index));
+    })) add(sentence, readArrangements(sentence), partial);
   }
 
   return statements;
