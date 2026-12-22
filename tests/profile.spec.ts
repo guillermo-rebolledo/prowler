@@ -124,6 +124,12 @@ test("the job seeker reviews a multi-page PDF résumé and keeps their profile a
 
   const drafts = page.getByRole("region", { name: "Draft facts" });
   await expect(drafts.getByRole("textbox", { name: "Platform Engineer at Paper Trail" })).toBeVisible();
+  await expect(drafts.getByRole("textbox", {
+    name: "Reduced deployment time by 40 percent by automating release checks.",
+    exact: true,
+  })).toBeVisible();
+  await expect(drafts.getByRole("textbox", { name: "by automating release checks.", exact: true })).toHaveCount(0);
+  await expect(drafts.getByRole("textbox", { name: "EXPERIENCE", exact: true })).toHaveCount(0);
   const secondPage = "Maintained Go and PostgreSQL services.";
   const item = factItem(page, secondPage, drafts);
   await item.getByRole("textbox").fill("Maintained PostgreSQL services.");

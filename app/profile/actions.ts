@@ -1,10 +1,11 @@
 "use server";
 
 import { refresh } from "next/cache";
-import { extractText, getDocumentProxy } from "unpdf";
+import { extractTextItems, getDocumentProxy } from "unpdf";
 import { z } from "zod";
 import { approveProfile, editProfileFact, importProfileFacts, removeProfileFact } from "../../lib/db";
 import { fetchRepositories, githubLogin } from "../../lib/github";
+import { pdfResumeText } from "../../lib/pdf-resume";
 import {
   githubFacts, linkedinFacts, profileUploadLimit, profileUploadLimitError, resumeFacts, type ProfileFactInput,
 } from "../../lib/profile";
@@ -21,9 +22,10 @@ async function readPdf(name: string, data: Uint8Array): Promise<Upload> {
   try {
     const document = await getDocumentProxy(data, { stopAtErrors: true, verbosity: 0 });
     try {
-      const { text } = await extractText(document);
-      const lines = text.join("\n").replaceAll("\u0000", "");
-      if (lines.trim()) return { name, text: lines };
+      const { items } = await extractTextItems(document);
+      if (items.some((page) => page.some((item) => item.str.replaceAll("\u0000", "").trim()))) {
+        return { name, text: pdfResumeText(items) };
+      }
       return { failure: "This PDF has no selectable text. Upload a plain text or Markdown résumé instead." };
     } finally {
       await document.loadingTask.destroy();
