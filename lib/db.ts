@@ -1,10 +1,11 @@
 import { Pool, type PoolClient } from "pg";
 import type { FitAssessment, MatchingContext } from "./fit";
-import { employerListingUrl, type SourceOutcome, type SourcePosting } from "./posting";
+import { employerListingUrl, greenhouseListingUrl, type SourceOutcome, type SourcePosting } from "./posting";
 import { searchPreferences, type SearchPreferences } from "./preferences";
 import type { ProfileFactInput, ProfileSource } from "./profile";
 
 const jobSeekerId = "owner";
+const lockPostings = "SELECT pg_advisory_xact_lock(hashtext('scouting_postings'))";
 let pool: Pool | undefined;
 
 function database() {
@@ -275,7 +276,7 @@ export async function reviewOpportunity(id: string, decision: ReviewDecision) {
   const client = await database().connect();
   try {
     await client.query("BEGIN");
-    await client.query("SELECT pg_advisory_xact_lock(hashtext('scouting_postings'))");
+    await client.query(lockPostings);
     await client.query(
       `INSERT INTO review_decisions (job_seeker_id, opportunity_id, decision)
        SELECT $1, coalesce(merged_into, id), $3 FROM opportunities WHERE id = $2
@@ -323,7 +324,7 @@ export async function finishScoutingRun(id: string, source: ScoutingSource, boar
     await client.query("BEGIN");
 
     // Serialize posting updates and review decisions with cross-source grouping.
-    await client.query("SELECT pg_advisory_xact_lock(hashtext('scouting_postings'))");
+    await client.query(lockPostings);
     const run = await client.query<{ status: string; superseded: boolean }>(
       `SELECT run.status, EXISTS (
          SELECT 1 FROM scouting_runs newer
@@ -391,11 +392,26 @@ export async function finishScoutingRun(id: string, source: ScoutingSource, boar
 
 async function upsertPostings(client: PoolClient, source: ScoutingSource, boardToken: string, postings: SourcePosting[]) {
   await client.query(
-    `WITH input AS (
-       SELECT * FROM jsonb_to_recordset($2::jsonb) AS posting(
+    `WITH incoming AS (
+       SELECT posting.*, count(*) OVER (PARTITION BY source_url) AS roles_in_post
+       FROM jsonb_to_recordset($2::jsonb) AS posting(
          source_posting_id text, source_url text, source_updated_at timestamptz, title text, location text,
-         description_html text, company_name text, company_website text, employer_listing_url text
+         description_html text, company_name text, company_website text, employer_listing_urls text[]
        )
+     ), input AS (
+       SELECT coalesce(existing.source_posting_id, i.source_posting_id) AS source_posting_id,
+         i.source_url, i.source_updated_at, i.title, i.location, i.description_html,
+         i.company_name, i.company_website, coalesce(i.employer_listing_urls, '{}') AS employer_listing_urls
+       FROM incoming i
+       LEFT JOIN LATERAL (
+         SELECT min(p.source_posting_id) AS source_posting_id FROM job_postings p
+         WHERE $3 = 'hacker-news' AND p.source = 'hacker-news' AND p.source_board = $1
+           AND p.source_url = i.source_url
+         HAVING count(*) = 1 AND i.roles_in_post = 1 AND bool_and(
+           cardinality(p.employer_listing_urls) = 0 OR cardinality(coalesce(i.employer_listing_urls, '{}')) = 0
+           OR p.employer_listing_urls && i.employer_listing_urls
+         )
+       ) existing ON true
      ), missing AS MATERIALIZED (
        SELECT input.source_posting_id, gen_random_uuid() AS opportunity_id
        FROM input LEFT JOIN job_postings p
@@ -406,11 +422,11 @@ async function upsertPostings(client: PoolClient, source: ScoutingSource, boardT
      )
      INSERT INTO job_postings (
        opportunity_id, source, source_board, source_posting_id, source_url, source_updated_at, title,
-       location, description_html, company_name, company_website, employer_listing_url
+       location, description_html, company_name, company_website, employer_listing_urls
      )
      SELECT coalesce(created.id, p.opportunity_id), $3, $1, input.source_posting_id,
             input.source_url, input.source_updated_at, input.title, input.location,
-            input.description_html, input.company_name, input.company_website, input.employer_listing_url
+            input.description_html, input.company_name, input.company_website, input.employer_listing_urls
      FROM input LEFT JOIN job_postings p
        ON p.source = $3 AND p.source_board = $1 AND p.source_posting_id = input.source_posting_id
      LEFT JOIN missing m ON m.source_posting_id = input.source_posting_id
@@ -424,7 +440,7 @@ async function upsertPostings(client: PoolClient, source: ScoutingSource, boardT
        description_html = excluded.description_html,
        company_name = excluded.company_name,
        company_website = excluded.company_website,
-       employer_listing_url = excluded.employer_listing_url
+       employer_listing_urls = excluded.employer_listing_urls
      WHERE job_postings.source_updated_at IS NULL
         OR excluded.source_updated_at IS NULL
         OR excluded.source_updated_at >= job_postings.source_updated_at`,
@@ -438,7 +454,7 @@ async function groupEmployerListings(client: PoolClient) {
   }>("SELECT opportunity_id, source_url, source_board, source_posting_id FROM job_postings WHERE source = 'greenhouse'");
   const listings = employerPostings.flatMap((posting) => [
     { url: employerListingUrl(posting.source_url), opportunity_id: posting.opportunity_id },
-    { url: `https://job-boards.greenhouse.io/${posting.source_board.toLowerCase()}/jobs/${posting.source_posting_id}`, opportunity_id: posting.opportunity_id },
+    { url: greenhouseListingUrl(posting.source_board, posting.source_posting_id), opportunity_id: posting.opportunity_id },
   ]);
   const { rows: groups } = await client.query<{ employer_id: string; hacker_news_ids: string[]; keep_id: string }>(
     `WITH verified AS (
@@ -446,14 +462,13 @@ async function groupEmployerListings(client: PoolClient) {
        FROM jsonb_to_recordset($1::jsonb) AS listing(url text, opportunity_id uuid)
        GROUP BY url HAVING count(DISTINCT opportunity_id) = 1
      ), matches AS (
-       SELECT hn.opportunity_id AS hacker_news_id, v.opportunity_id AS employer_id
+       SELECT hn.opportunity_id AS hacker_news_id, min(v.opportunity_id::text)::uuid AS employer_id
        FROM verified v
-       JOIN job_postings hn ON hn.employer_listing_url = v.url AND hn.source = 'hacker-news'
-       WHERE hn.opportunity_id <> v.opportunity_id
-         AND NOT EXISTS (
-           SELECT 1 FROM job_postings p WHERE p.opportunity_id = hn.opportunity_id AND p.source = 'greenhouse'
-         )
-       GROUP BY hn.opportunity_id, v.opportunity_id
+       JOIN job_postings hn ON hn.employer_listing_urls @> ARRAY[v.url] AND hn.source = 'hacker-news'
+       WHERE NOT EXISTS (
+         SELECT 1 FROM job_postings p WHERE p.opportunity_id = hn.opportunity_id AND p.source = 'greenhouse'
+       )
+       GROUP BY hn.opportunity_id HAVING count(DISTINCT v.opportunity_id) = 1
      )
      SELECT m.employer_id, array_agg(DISTINCT m.hacker_news_id) AS hacker_news_ids,
        (array_agg(p.opportunity_id ORDER BY p.first_seen_at, p.opportunity_id))[1] AS keep_id

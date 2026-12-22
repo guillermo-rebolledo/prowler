@@ -1,4 +1,5 @@
 import { decodeHTML } from "entities";
+import { RetryableError } from "workflow";
 import sanitizeHtml from "sanitize-html";
 import { z } from "zod";
 import { employerListingUrl, type SourceOutcome, type SourcePosting } from "./posting";
@@ -36,7 +37,13 @@ async function read<T>(path: string, schema: z.ZodType<T>) {
   });
   if (!response.ok) {
     const message = `Hacker News returned HTTP ${response.status}.`;
-    if (response.status === 429 || response.status >= 500) throw new Error(message);
+    if (response.status === 429 || response.status >= 500) {
+      const raw = response.headers.get("Retry-After");
+      const retryAt = raw && /^\d+$/.test(raw) ? Date.now() + Number(raw) * 1_000 : Date.parse(raw ?? "");
+      throw new RetryableError(message, {
+        retryAfter: Number.isFinite(retryAt) && retryAt > Date.now() ? new Date(retryAt) : "5s",
+      });
+    }
     throw new InvalidResponse(message);
   }
 
@@ -118,9 +125,11 @@ function applicationLinks(html: string) {
 function splitTitles(html: string) {
   // Keep links and HTML entities intact while splitting lists of titles.
   return (html.match(/(?:<a\b[^>]*>[\s\S]*?<\/a>|&[a-z#\d]+;|[^,;•])+/gi) ?? []).flatMap((part) => {
-    const pairs = part.split(/\s+&amp;\s+/);
-    if (pairs.length > 1 && !/[()<>]/.test(part) && pairs.every(roleTitle)) {
-      return pairs.map((html) => ({ title: roleTitle(html)!, html }));
+    if (!/[()<>]/.test(part)) {
+      const pairs = part.split(/\s+(?:&amp;|and)\s+/i).map((html) => ({ title: roleTitle(html), html }));
+      if (pairs.length > 1 && pairs.every((pair) => pair.title !== null)) {
+        return pairs.flatMap(({ title, html }) => title ? [{ title, html }] : []);
+      }
     }
     const title = roleTitle(part);
     return title ? [{ title, html: part }] : [];
@@ -133,6 +142,25 @@ function isGeneralApplication(url: string) {
     || (/^(?:jobs\.(?:ashbyhq|lever)\.com|(?:job-boards|boards)\.greenhouse\.io)$/.test(hostname) && /^\/[^/]+\/?$/.test(pathname)));
 }
 
+function roleListingLinks(html: string, title: string) {
+  const text = plain(html).toLowerCase().replace(/^\d+[.)]\s+/, "");
+  const rolePrefix = `${title.toLowerCase()}:`;
+  const instruction = text.startsWith(rolePrefix) ? text.slice(rolePrefix.length).trimStart() : text;
+  return links(html).flatMap(({ url, label }) => {
+    if (!/^https?:$/.test(url.protocol)) return [];
+    const listingUrl = employerListingUrl(url.href);
+    if (isGeneralApplication(listingUrl)) return [];
+    const linkText = label.toLowerCase();
+    const directInstruction = /^(?:please )?apply(?: (?:at|here|via|on|online|using|through)|:|$)/.test(instruction)
+      && !/^(?:please )?apply (?:via|using|through) (?:e-?mail|phone)/.test(instruction);
+    if (linkText === title.toLowerCase() || instruction === url.href.toLowerCase()
+        || (directInstruction && !/\b(?:unrelated|elsewhere|other (?:job|role|opening|position))\b/.test(linkText))) {
+      return [listingUrl];
+    }
+    return [];
+  });
+}
+
 function extractRoles(commentId: number, raw: string): SourcePosting[] {
   const html = sanitizeHtml(raw.replace(/<\/?(?:p|li|ul|ol|div|br|h[1-6])\b[^>]*>/gi, "\n"), {
     allowedTags: ["a", "strong", "b", "i", "em", "code"],
@@ -143,7 +171,11 @@ function extractRoles(commentId: number, raw: string): SourcePosting[] {
   const [header, ...body] = html.split(/\n+/).map((line) => line.trim()).filter(Boolean);
   if (!header || /\b(?:my client|our client is|on behalf of (?:a|our) client|staffing agency)\b/i.test(plain(html))) return [];
 
-  const fields = header.split(/\s*\|\s*|\s+[–—]\s+/);
+  let fields = header.split(/\s*\|\s*|\s+[–—]\s+/);
+  if (fields.length === 1) {
+    const announcement = /^(?:we['’]re|we are|at) (.{1,100}?),\s+(?:and )?(?:we['’]re|we are) hiring (?:an? )?([^.!?]+)/i.exec(plain(header));
+    if (announcement) fields = announcement.slice(1, 3).map((field) => sanitizeHtml(field, { allowedTags: [] }));
+  }
   const company = plain(fields[0]).replace(/^(?:company|employer)\s*:\s*/i, "");
   if (fields.length < 2 || !company || company.length > 100 || /https?:|@|[.!?]$/.test(company)) return [];
 
@@ -151,14 +183,24 @@ function extractRoles(commentId: number, raw: string): SourcePosting[] {
   const shared: string[] = [];
   let current = roles.length === 1 ? [...roles] : [];
   for (const line of body) {
+    const text = plain(line);
     const candidates = splitTitles(line);
-    const namedRole = roles.find(({ title }) => plain(line).toLowerCase().startsWith(`${title.toLowerCase()}:`)
-      || plain(line).toLowerCase().startsWith(`${title.toLowerCase()} ($`));
-    // Keep role-specific links and details with the role named on that line.
-    if (namedRole) {
-      namedRole.details.push(line);
-      current = [namedRole];
-    } else if (candidates.length && (applicationLinks(line).length || roleTitle(line) || /^roles?:/i.test(plain(line)))) {
+    const namedTitle = /^(?:\d+[.)]\s+)?([^:]+?):\s/.exec(text)?.[1].replace(/\s*\([^)]*[$€£][^)]*\)$/, "");
+    const title = namedTitle && roleTitle(namedTitle);
+    // Unqualified email instructions can apply to every explicitly advertised role.
+    if (roles.length > 1 && /^(?:e-?mail|contact|send)\b/i.test(text) && applicationLinks(line).some((url) => url.startsWith("mailto:"))) {
+      shared.push(line);
+    } else if (title) {
+      const sameTitle = roles.filter((role) => role.title.toLowerCase() === title.toLowerCase());
+      const references = roleListingLinks(line, title);
+      const existing = sameTitle.find((role) => role.details.length === 0)
+        ?? sameTitle.find((role) => references.length === 0 || role.details
+          .flatMap((detail) => roleListingLinks(detail, title)).some((url) => references.includes(url)));
+      const role = existing ?? { title, html: "", details: [] };
+      if (!existing) roles.push(role);
+      role.details.push(line);
+      current = [role];
+    } else if (candidates.length && (applicationLinks(line).length || roleTitle(line) || /^roles?:/i.test(text))) {
       current = candidates.map((candidate) => {
         const existing = roles.find((role) => role.title.toLowerCase() === candidate.title.toLowerCase() && role.details.length === 0);
         if (existing && !applicationLinks(existing.html).length) {
@@ -176,11 +218,12 @@ function extractRoles(commentId: number, raw: string): SourcePosting[] {
     }
   }
 
+  const context = fields.slice(1).filter((field) => !splitTitles(field).length);
   const sharedLinks = [
-    ...fields.slice(1).filter((field) => !splitTitles(field).length).flatMap(applicationLinks),
-    ...shared.flatMap(applicationLinks),
+    ...[...context, ...shared].flatMap(applicationLinks),
     ...body.flatMap(applicationLinks).filter(isGeneralApplication),
   ];
+
   const location = fields.slice(1).map(plain).find((part) => locationName.test(part) || /^[^,]+, [A-Z]{2}$/.test(part)) ?? null;
   const companyWebsite = fields.flatMap(links).find(({ url, label }) =>
     /^https?:$/.test(url.protocol) && !jobLink.test(`${url.hostname}${url.pathname}`)
@@ -191,12 +234,12 @@ function extractRoles(commentId: number, raw: string): SourcePosting[] {
     const occurrence = (counts.get(roleKey) ?? 0) + 1;
     counts.set(roleKey, occurrence);
 
-    const description = [html, ...shared, ...details];
+    const description = [html, ...context, ...shared, ...details].filter(Boolean);
     const ownLinks = [html, ...details].flatMap(applicationLinks);
     const waysToApply = [...new Set([...ownLinks, ...sharedLinks])];
     if (!waysToApply.length) return [];
-    const listingUrls = [...new Set((roles.length === 1 ? waysToApply : ownLinks)
-      .filter((url) => /^https?:/.test(url)).map(employerListingUrl))];
+    const listingEvidence = roles.length === 1 ? description : [html, ...details];
+    const listingUrls = [...new Set(listingEvidence.flatMap((line) => roleListingLinks(line, title)))];
     return [{
       source_posting_id: `${commentId}:${roleKey}:${occurrence}`,
       source_url: `https://news.ycombinator.com/item?id=${commentId}`,
@@ -215,7 +258,7 @@ function extractRoles(commentId: number, raw: string): SourcePosting[] {
       }),
       company_name: company,
       company_website: companyWebsite,
-      employer_listing_url: listingUrls.length === 1 ? listingUrls[0] : undefined,
+      employer_listing_urls: listingUrls,
     }];
   });
 }

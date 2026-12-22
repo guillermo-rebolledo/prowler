@@ -423,7 +423,7 @@ test("scouts top-level hiring roles and keeps reviews when employer listings arr
   await expect(drawer.getByRole("link", { name: "Hacker News", exact: true })).toHaveAttribute("href", "https://news.ycombinator.com/item?id=7011");
   await close();
 
-  await scout("hn-both", "Succeeded · 4 postings", "Succeeded · 3 postings");
+  await scout("hn-both", "Succeeded · 10 postings", "Succeeded · 3 postings");
   await page.getByRole("navigation", { name: "Opportunity views" }).getByRole("link", { name: "Later Queue" }).click();
   await open("Release Engineer");
   await expect(drawer.getByRole("status")).toHaveText("Review later");
@@ -434,7 +434,23 @@ test("scouts top-level hiring roles and keeps reviews when employer listings arr
   await expect(page.getByRole("link", { name: "Systems Engineer", exact: true })).toHaveCount(2);
   await expect(page.getByRole("link", { name: "Release Engineer", exact: true })).toHaveCount(0);
   await expect(page.getByRole("link", { name: "Security Engineer", exact: true })).toHaveCount(1);
-  await scout("hn-both", "Succeeded · 4 postings", "Succeeded · 3 postings");
+  await expect(page.getByRole("link", { name: "Frontend Engineer", exact: true })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Backend Engineer", exact: true })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Design Engineer", exact: true })).toHaveCount(2);
+  await open("Cloud Engineer");
+  await expect(drawer.getByText("Needs verification", { exact: true })).toBeVisible();
+  await expect(drawer.getByRole("link", { name: "Original listing" })).toHaveCount(0);
+  await close();
+  await open("Staff Researcher");
+  await drawer.getByRole("button", { name: "Save opportunity" }).click();
+  await expect(drawer.getByRole("status")).toHaveText("Saved");
+  await close();
+
+  await scout("hn-edited", "Succeeded · 10 postings", "Succeeded · 3 postings");
   await expect(page.getByRole("link", { name: "Systems Engineer", exact: true })).toHaveCount(2);
   await expect(page.getByRole("link", { name: "Security Engineer", exact: true })).toHaveCount(1);
+  await expect(page.getByRole("link", { name: "Principal Researcher", exact: true })).toHaveCount(0);
+  await page.getByRole("navigation", { name: "Opportunity views" }).getByRole("link", { name: "Saved" }).click();
+  await expect(page.getByRole("link", { name: "Principal Researcher", exact: true })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Staff Researcher", exact: true })).toHaveCount(0);
 });
