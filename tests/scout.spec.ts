@@ -41,6 +41,7 @@ test("review decisions follow an Opportunity through a Greenhouse refresh", asyn
   };
 
   await page.goto("/?view=pending");
+  await expect(page.getByRole("navigation", { name: "Sections" }).getByRole("link", { name: "Opportunities" })).toHaveAttribute("aria-current", "page");
   await expect(page.getByText("No opportunities awaiting assessment.")).toBeVisible();
   await expect(page.getByText("No scouting runs yet.")).toBeVisible();
   await scout();
@@ -72,7 +73,7 @@ test("review decisions follow an Opportunity through a Greenhouse refresh", asyn
   await closeDrawer();
   await expect(page.getByRole("link", { name: "Awaiting assessment" })).toBeFocused();
 
-  await openOpportunity("Platform Engineer");
+  await page.getByRole("listitem").filter({ hasText: "Platform Engineer" }).click({ position: { x: 8, y: 8 } });
   await expect(drawer.getByRole("heading", { name: "Platform Engineer" })).toBeVisible();
   const dismissedUrl = page.url();
   await drawer.getByRole("button", { name: "Dismiss" }).click();
@@ -267,6 +268,7 @@ test("Search Preferences screen the inbox and preserve Review Decisions", async 
   await save();
   await page.getByRole("link", { name: "Opportunities", exact: true }).click();
   await showView("Awaiting assessment");
+  await expect(page.getByRole("navigation", { name: "Sections" }).getByRole("link", { name: "Opportunities" })).toHaveAttribute("aria-current", "page");
   await expect(page.getByText("No opportunities awaiting assessment.")).toBeVisible();
   await showView("Saved");
   await expect(job("Senior Platform Engineer")).toBeVisible();
@@ -424,6 +426,7 @@ test("scouts top-level hiring roles and keeps reviews when employer listings arr
   const close = async () => {
     await drawer.getByRole("button", { name: "Close" }).click();
     await expect(drawer).toBeHidden();
+    await expect(page).not.toHaveURL(/[?&]opportunity=/);
   };
 
   await page.goto("/?view=pending");

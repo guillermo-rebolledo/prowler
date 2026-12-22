@@ -1,3 +1,4 @@
+import { Bookmark, ChevronRight, CircleSlash, Clock3, Inbox, ListFilter, Radar, Timer, X } from "lucide-react";
 import Link from "next/link";
 import { connection } from "next/server";
 import { z } from "zod";
@@ -25,19 +26,19 @@ const dateFormat = new Intl.DateTimeFormat("en", {
 });
 
 const views = [
-  { value: null, decision: null, label: "Review Inbox", href: "/", empty: "No strong or possible fits awaiting review." },
-  { value: "pending", decision: null, label: "Awaiting assessment", href: "/?view=pending", empty: "No opportunities awaiting assessment." },
-  { value: "low", decision: null, label: "Low fits", href: "/?view=low", empty: "No low fits awaiting review." },
-  { value: "saved", decision: "saved", label: "Saved", href: "/?view=saved", empty: "No saved opportunities yet." },
-  { value: "later", decision: "later", label: "Later Queue", href: "/?view=later", empty: "No opportunities to review later." },
-  { value: "screened", decision: null, label: "Screened out", href: "/?view=screened", empty: "No opportunities conflict with your required criteria." },
+  { value: null, decision: null, icon: Inbox, label: "Review Inbox", href: "/", empty: "No strong or possible fits awaiting review." },
+  { value: "pending", decision: null, icon: Timer, label: "Awaiting assessment", href: "/?view=pending", empty: "No opportunities awaiting assessment." },
+  { value: "low", decision: null, icon: ListFilter, label: "Low fits", href: "/?view=low", empty: "No low fits awaiting review." },
+  { value: "saved", decision: "saved", icon: Bookmark, label: "Saved", href: "/?view=saved", empty: "No saved opportunities yet." },
+  { value: "later", decision: "later", icon: Clock3, label: "Later Queue", href: "/?view=later", empty: "No opportunities to review later." },
+  { value: "screened", decision: null, icon: CircleSlash, label: "Screened out", href: "/?view=screened", empty: "No opportunities conflict with your required criteria." },
 ] as const;
 
 const reviewDecisions = {
-  saved: { label: "Saved", action: "Save opportunity" },
-  later: { label: "Review later", action: "Review later" },
-  dismissed: { label: "Dismissed", action: "Dismiss" },
-} satisfies Record<ReviewDecision, { label: string; action: string }>;
+  saved: { icon: Bookmark, label: "Saved", action: "Save opportunity" },
+  later: { icon: Clock3, label: "Review later", action: "Review later" },
+  dismissed: { icon: X, label: "Dismissed", action: "Dismiss" },
+} satisfies Record<ReviewDecision, { label: string; action: string; icon: typeof Bookmark }>;
 
 const availabilityBadges = {
   open: { label: "Open", variant: "secondary" },
@@ -201,10 +202,22 @@ export default async function Home({ searchParams }: PageProps<"/">) {
 
   return (
     <>
-      <Dashboard title="Opportunities" intro="Scout jobs and review opportunities at your own pace.">
-        <section aria-label="Opportunities" className="min-w-0">
-          <nav className="flex flex-wrap gap-x-4 border-b" aria-label="Opportunity views">
-            {views.map(({ href, label }) => {
+      <Dashboard
+        title="Opportunities"
+        actions={
+          <>
+            <ScoutForm disabled={activeRun || Boolean(cooldownUntil)} />
+            <p className="w-full text-xs text-muted-foreground empty:hidden sm:text-right" role="status">
+              {activeRun ? "Scouting is in progress." : cooldownUntil && (
+                <>Scout now available at <time dateTime={cooldownUntil.toISOString()}>{dateFormat.format(cooldownUntil)} UTC</time>.</>
+              )}
+            </p>
+          </>
+        }
+      >
+        <section aria-label="Opportunities" className="grid min-w-0 items-start gap-4 lg:grid-cols-[13rem_minmax(0,1fr)]">
+          <nav className="grid grid-cols-[minmax(0,0.85fr)_minmax(0,1.15fr)] gap-1 sm:grid-cols-3 md:grid-cols-2 lg:grid-cols-1" aria-label="Opportunity views">
+            {views.map(({ href, label, icon: Icon }) => {
               const active = href === activeView.href;
               return (
                 <Link
@@ -212,65 +225,70 @@ export default async function Home({ searchParams }: PageProps<"/">) {
                   href={href}
                   id={active ? activeViewLinkId : undefined}
                   aria-current={active ? "page" : undefined}
-                  className="rounded-none border-b-2 border-transparent px-1 py-2 text-sm font-semibold text-muted-foreground hover:text-primary aria-[current=page]:border-primary aria-[current=page]:text-primary"
+                  className="flex min-h-11 items-center gap-2 rounded-lg px-2 text-[13px] font-medium text-muted-foreground hover:bg-foreground/5 aria-[current=page]:bg-secondary aria-[current=page]:font-semibold aria-[current=page]:text-primary sm:px-3 sm:text-sm"
                 >
+                  <Icon aria-hidden className="size-4 shrink-0 max-[365px]:hidden" />
                   {label}
                 </Link>
               );
             })}
           </nav>
 
-          {opportunities.length === 0 ? (
-            <Empty className="mt-4 border">
-              <EmptyDescription>{activeView.empty}</EmptyDescription>
-            </Empty>
-          ) : (
-            <ul role="list" className="divide-y border-b">
-              {opportunities.map((item) => (
-                <li key={item.id} className="grid gap-x-3 gap-y-1 py-4 min-[32rem]:grid-cols-[minmax(0,1fr)_auto] min-[32rem]:items-baseline">
-                  <h2 className="text-lg font-semibold wrap-anywhere">
-                    <Link
-                      id={opportunityLinkId(item.id)}
-                      className="underline-offset-4 hover:text-primary hover:underline"
-                      href={{ pathname: "/", query: { view: activeView.value ?? undefined, opportunity: item.id } }}
-                      scroll={false}
-                    >
-                      {item.title}
-                    </Link>
-                  </h2>
-                  <div className="flex flex-wrap gap-1.5">
-                    {activeView.decision === null && <AssessmentBadge screenedOut={activeView.value === "screened"} rating={assessments.get(item.id)?.rating} />}
-                    {(activeView.decision !== null || item.availability !== "open") && (
-                      <AvailabilityBadge availability={item.availability} />
-                    )}
-                  </div>
-                  <p className="col-span-full text-sm text-muted-foreground wrap-anywhere">
-                    {item.company_name}{item.location && ` · ${item.location}`}
-                  </p>
-                </li>
-              ))}
-            </ul>
-          )}
+          <div className="min-w-0 rounded-xl bg-card ring-1 ring-foreground/10">
+            <div className="flex items-center justify-between gap-2 border-b px-5 py-4">
+              <p className="font-semibold">{activeView.label}</p>
+              <span className="text-sm tabular-nums text-muted-foreground">
+                {opportunities.length} {opportunities.length === 1 ? "role" : "roles"}
+              </span>
+            </div>
+            {opportunities.length === 0 ? (
+              <Empty className="min-h-52 gap-3">
+                <activeView.icon aria-hidden className="size-8 text-primary" strokeWidth={1.5} />
+                <EmptyDescription>{activeView.empty}</EmptyDescription>
+              </Empty>
+            ) : (
+              <ul role="list" className="divide-y">
+                {opportunities.map((item) => (
+                  <li key={item.id} className="relative flex items-center gap-3 px-5 py-4 last:rounded-b-xl hover:bg-muted/70 focus-within:bg-muted/70">
+                    <div className="min-w-0 flex-1">
+                      <h2 className="text-base/6 font-semibold wrap-anywhere">
+                        <Link
+                          id={opportunityLinkId(item.id)}
+                          className="after:absolute after:inset-0 focus-visible:outline-none focus-visible:after:outline-2 focus-visible:after:outline-ring"
+                          href={{ pathname: "/", query: { view: activeView.value ?? undefined, opportunity: item.id } }}
+                          scroll={false}
+                        >
+                          {item.title}
+                        </Link>
+                      </h2>
+                      <p className="mt-0.5 text-sm text-muted-foreground wrap-anywhere">
+                        {item.company_name}{item.location && ` · ${item.location}`}
+                      </p>
+                      <div className="mt-2 flex flex-wrap gap-1.5">
+                        {activeView.decision === null && <AssessmentBadge screenedOut={activeView.value === "screened"} rating={assessments.get(item.id)?.rating} />}
+                        {(activeView.decision !== null || item.availability !== "open") && (
+                          <AvailabilityBadge availability={item.availability} />
+                        )}
+                      </div>
+                    </div>
+                    <ChevronRight aria-hidden className="size-4 shrink-0 text-muted-foreground" />
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
         </section>
 
         <aside aria-labelledby="scouting-title" className="min-w-0">
           <Card>
             <CardHeader>
-              <CardTitle><h2 id="scouting-title">Scouting</h2></CardTitle>
+              <CardTitle><h2 id="scouting-title" className="flex items-center gap-2 font-semibold"><Radar aria-hidden className="size-5 text-primary" />Scouting</h2></CardTitle>
               <CardDescription className="wrap-anywhere">
                 {board ? `Hacker News and Greenhouse · ${board.boardToken}` : "Hacker News"}
               </CardDescription>
             </CardHeader>
             <CardContent className="flex flex-col gap-4">
-              <div className="space-y-2">
-                <ScoutForm disabled={activeRun || Boolean(cooldownUntil)} />
-                <p className="empty:hidden text-sm text-muted-foreground" role="status">
-                  {activeRun ? "Scouting is in progress." : cooldownUntil && (
-                    <>Scout now available at <time dateTime={cooldownUntil.toISOString()}>{dateFormat.format(cooldownUntil)} UTC</time>.</>
-                  )}
-                </p>
-              </div>
-              <dl className="space-y-2 text-sm">
+              <dl className="space-y-3 border-y py-4 text-sm">
                 {sources.map(({ label, source, boardToken }) => {
                   const checkedAt = lastFetches.find((row) => row.source === source && row.board_token === boardToken)?.checked_at;
                   return (
@@ -319,6 +337,28 @@ export default async function Home({ searchParams }: PageProps<"/">) {
           closeUrl={activeView.href}
           returnFocusId={opportunityLinkId(detail.id)}
           fallbackFocusId={activeViewLinkId}
+          footer={
+            <>
+              <div role="status" className="mb-2 empty:mb-0">
+                {detail.decision && <Badge>{reviewDecisions[detail.decision].label}</Badge>}
+              </div>
+              <form className="flex flex-wrap gap-2" action={review.bind(null, detail.id)}>
+                {Object.entries(reviewDecisions).map(([decision, { action, icon: Icon }]) => (
+                  <Button
+                    key={decision}
+                    className="max-sm:flex-1 max-sm:px-2"
+                    type="submit"
+                    name="decision"
+                    value={decision}
+                    variant={decision === "saved" ? "default" : "outline"}
+                  >
+                    <Icon aria-hidden className="max-sm:hidden" />
+                    {decision === "saved" ? <span>Save<span className="max-sm:sr-only"> opportunity</span></span> : action}
+                  </Button>
+                ))}
+              </form>
+            </>
+          }
           title={detail.title}
           subtitle={detail.location ? `${detail.company_name} · ${detail.location}` : detail.company_name}
         >
@@ -339,22 +379,6 @@ export default async function Home({ searchParams }: PageProps<"/">) {
               <a href={detail.company_website} target="_blank" rel="noreferrer">Company website</a>
             )}
           </div>
-          <div role="status" className="mb-2 empty:mb-0">
-            {detail.decision && <Badge>{reviewDecisions[detail.decision].label}</Badge>}
-          </div>
-          <form className="flex flex-wrap gap-2" action={review.bind(null, detail.id)}>
-            {Object.entries(reviewDecisions).map(([decision, { action }]) => (
-              <Button
-                key={decision}
-                type="submit"
-                name="decision"
-                value={decision}
-                variant={decision === "saved" ? "default" : "outline"}
-              >
-                {action}
-              </Button>
-            ))}
-          </form>
           {detailAssessment && <FitEvidence assessment={detailAssessment} />}
           <CriteriaEvidence results={criteriaResults} facts={detailAssessment?.facts ?? []} />
           <section className="mt-6 border-t pt-4" aria-labelledby="description-title">

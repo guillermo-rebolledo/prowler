@@ -70,3 +70,8 @@
     @apply rounded-xs outline-2 outline-offset-2 outline-ring;
   }
 }
+
+/* Keep keyboard navigation immediate when opening or dismissing details. */
+body:has(:focus-visible) :is([data-slot="sheet-content"], [data-slot="sheet-overlay"]) {
+  transition: none;
+}
