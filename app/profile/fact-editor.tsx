@@ -1,7 +1,43 @@
 "use client";
 
-import { useRef, useState, useTransition, type ReactNode } from "react";
-import { removeAllFacts, saveAllFacts } from "./actions";
+import { useActionState, useId, useRef, useState, useTransition, type ReactNode } from "react";
+import { Button } from "@/components/ui/button";
+import { Field, FieldGroup } from "@/components/ui/field";
+import { Textarea } from "@/components/ui/textarea";
+import type { ProfileFact } from "../../lib/db";
+import { removeAllFacts, removeFact, saveAllFacts, saveFact } from "./actions";
+
+export function FactForm({ id, fact, status }: Pick<ProfileFact, "id" | "fact" | "status">) {
+  const [error, action] = useActionState(saveFact.bind(null, id), null);
+  const errorId = useId();
+
+  return (
+    <form action={action}>
+      <FieldGroup className="gap-2">
+        <Field data-invalid={!!error || undefined}>
+          <Textarea
+            name="fact"
+            rows={2}
+            maxLength={300}
+            defaultValue={fact}
+            aria-label={fact}
+            aria-invalid={!!error || undefined}
+            aria-describedby={error ? errorId : undefined}
+            data-fact-id={id}
+            data-fact-status={status}
+          />
+        </Field>
+        <div className="flex flex-wrap gap-2">
+          <Button type="submit" variant="outline" size="sm">Save fact</Button>
+          <Button type="submit" variant="outline" size="sm" formAction={removeFact.bind(null, id)}>
+            Remove fact
+          </Button>
+        </div>
+      </FieldGroup>
+      <p id={errorId} role="status" className="text-sm text-destructive not-empty:mt-2">{error}</p>
+    </form>
+  );
+}
 
 export function FactEditor({ children }: { children: ReactNode }) {
   const facts = useRef<HTMLDivElement>(null);
@@ -30,12 +66,14 @@ export function FactEditor({ children }: { children: ReactNode }) {
 
   return (
     <>
-      <div className="fact-actions">
-        <button type="button" className="secondary" disabled={pending} onClick={saveAll}>Save all facts</button>
-        <button type="button" className="secondary" disabled={pending} onClick={removeAll}>Remove all facts</button>
+      <div className="flex flex-wrap gap-2">
+        <Button type="button" variant="outline" disabled={pending} onClick={saveAll}>Save all facts</Button>
+        <Button type="button" variant="outline" disabled={pending} onClick={removeAll}>Remove all facts</Button>
       </div>
-      <p className="muted" role="status">{message}</p>
-      <div ref={facts}>{children}</div>
+      <div>
+        <p className="text-sm text-muted-foreground not-empty:mb-5" role="status">{message}</p>
+        <div ref={facts} className="flex flex-col gap-6">{children}</div>
+      </div>
     </>
   );
 }

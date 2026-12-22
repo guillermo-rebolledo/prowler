@@ -107,14 +107,16 @@ export async function addRepositories(_previous: string | null, form: FormData) 
 
 const factId = z.uuid();
 const factText = z.string().trim().min(1).max(300);
+const factTextError = "Each fact needs 1 to 300 characters. Review your edits and try again.";
 
-export async function saveFact(id: string, form: FormData) {
+export async function saveFact(id: string, _previous: string | null, form: FormData) {
   const fact = factText.safeParse(form.get("fact"));
-  if (!factId.safeParse(id).success) return;
+  if (!factId.safeParse(id).success) return null;
 
   if (fact.success) await saveProfileFacts([{ id, fact: fact.data }]);
   // Always re-render: a rejected edit must show the stored fact again, not the typed text.
   refresh();
+  return fact.success ? null : factTextError;
 }
 
 export async function removeFact(id: string) {
@@ -128,7 +130,7 @@ export async function saveAllFacts(form: FormData, draftIds: string[]) {
   const edits = z.record(factId, factText).safeParse(Object.fromEntries(form));
   const drafts = z.array(factId).safeParse(draftIds);
   if (!edits.success || !drafts.success) {
-    return "Each fact needs 1 to 300 characters. Review your edits and try again.";
+    return factTextError;
   }
 
   const ids = new Set([...drafts.data, ...Object.keys(edits.data)]);

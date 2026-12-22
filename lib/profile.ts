@@ -1,7 +1,8 @@
 import { repositoryLabel, type GithubRepository } from "./github";
 
-export const profileUploadLimit = 512 * 1024;
-export const profileUploadLimitError = "This file exceeds 512 KB. Choose a smaller file.";
+export const profileUploadLimitKilobytes = 512;
+export const profileUploadLimit = profileUploadLimitKilobytes * 1024;
+export const profileUploadLimitError = `This file exceeds ${profileUploadLimitKilobytes} KB. Choose a smaller file.`;
 
 export type ProfileSource = "resume" | "linkedin" | "github";
 

@@ -37,7 +37,14 @@ test("the job seeker imports, edits, and approves a Candidate Profile", async ({
   await page.goto("/profile");
   await expect(page.getByText("No profile facts yet.")).toBeVisible();
 
-  await page.getByLabel("Résumé").setInputFiles({
+  const resumeInput = page.getByLabel("Résumé");
+  await page.keyboard.press("Tab");
+  await expect(page.getByRole("link", { name: "Opportunities" })).toBeFocused();
+  await page.keyboard.press("Tab");
+  await page.keyboard.press("Tab");
+  await expect(resumeInput).toBeFocused();
+  await expect(resumeInput).toHaveAccessibleDescription(/Up to 512 KB/);
+  await resumeInput.setInputFiles({
     name: "resume.txt",
     mimeType: "text/plain",
     buffer: Buffer.from(resume),
@@ -72,7 +79,11 @@ test("the job seeker imports, edits, and approves a Candidate Profile", async ({
     .toBeVisible();
   await expect(current.getByText("Positions.csv")).toBeVisible();
 
-  await page.getByLabel("GitHub username").fill("fixture-user");
+  const username = page.getByLabel("GitHub username");
+  await username.fill("invalid username");
+  await page.getByRole("button", { name: "Find repositories" }).click();
+  await expect(username).toHaveAccessibleDescription(/GitHub username is not valid/);
+  await username.fill("fixture-user");
   await page.getByRole("button", { name: "Find repositories" }).click();
   await page.getByRole("checkbox", { name: "prowler · TypeScript" }).check();
   await expect(page.getByRole("checkbox", { name: "borrowed · Go" })).toHaveCount(0);
@@ -89,6 +100,10 @@ test("the job seeker imports, edits, and approves a Candidate Profile", async ({
   await expect(fact("EXPERIENCE")).toHaveCount(0);
 
   const skillsFact = factItem(page, "TypeScript, PostgreSQL, Next.js");
+  await skillsFact.getByRole("textbox").fill("   ");
+  await skillsFact.getByRole("button", { name: "Save fact" }).click();
+  await expect(skillsFact.getByRole("textbox")).toHaveAccessibleDescription(/Each fact needs 1 to 300 characters/);
+  await expect(skillsFact.getByRole("textbox")).toHaveValue("TypeScript, PostgreSQL, Next.js");
   await skillsFact.getByRole("textbox").fill("TypeScript, PostgreSQL, Next.js, Playwright");
   await skillsFact.getByRole("button", { name: "Save fact" }).click();
   const saved = page.getByRole("region", { name: "Saved facts" });
@@ -122,6 +137,7 @@ test("the job seeker imports, edits, and approves a Candidate Profile", async ({
 
 test("the job seeker reviews a multi-page PDF résumé and keeps their profile after rejected uploads", async ({ page }) => {
   test.setTimeout(60_000);
+  await page.setViewportSize({ width: 375, height: 812 });
   await page.goto("/profile");
   const input = page.getByLabel("Résumé");
   const submit = page.getByRole("button", { name: "Import résumé" });
@@ -180,10 +196,12 @@ test("the job seeker reviews a multi-page PDF résumé and keeps their profile a
     await input.setInputFiles(file);
     await submit.click();
     await expect(page.getByRole("status").filter({ hasText: message })).toBeVisible();
+    await expect(input).toHaveAccessibleDescription(message);
     await expect(drafts).toHaveCount(0);
     await expect(approved.getByRole("textbox")).toHaveCount(approvedCount);
     await expect(edited.getByRole("textbox")).toHaveValue("Maintained PostgreSQL services.");
   }
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(375);
 
   await edited.getByRole("textbox").fill("Maintained production PostgreSQL services.");
   await approved.getByRole("textbox", { name: "Platform Engineer at Paper Trail", exact: true })
