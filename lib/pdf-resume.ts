@@ -3,7 +3,14 @@ import type { StructuredTextItem } from "unpdf";
 type PdfLine = { text: string; x: number; y: number; fontSize: number };
 
 const listMarker = /^[-*•·●▪◦‣]\s+/u;
-const sectionHeading = /^(?:(?:work |professional |relevant )?experience|(?:technical |core )?skills|education|(?:selected )?projects|certifications|(?:professional )?summary)\s*:?$/i;
+const sectionHeadings = [
+  /^(?:work |professional |relevant )?experience$/i,
+  /^(?:technical |core )?skills$/i,
+  /^(?:selected )?projects$/i,
+  /^(?:professional )?summary$/i,
+  /^(?:(?:career|key|selected) )?(?:strengths|impact|highlights|achievements|accomplishments)$/i,
+  /^(?:education|certifications)$/i,
+];
 
 /** A visual wrap produces an extra PDF line, but a résumé bullet can span several lines. */
 export function pdfResumeText(pages: StructuredTextItem[][]) {
@@ -20,7 +27,8 @@ export function pdfResumeText(pages: StructuredTextItem[][]) {
       line = undefined;
       const text = current.text.trim();
       if (!text) return;
-      if (sectionHeading.test(text)) {
+      const label = text.replace(/\s*:$/, "");
+      if (sectionHeadings.some((heading) => heading.test(label))) {
         previous = undefined;
         bulletStart = undefined;
         return;

@@ -124,7 +124,7 @@ test("the job seeker reviews a multi-page PDF résumé and keeps their profile a
   const submit = page.getByRole("button", { name: "Import résumé" });
   await input.setInputFiles("tests/fixtures/resume.pdf");
   await submit.click();
-  await expect(page.getByText("Imported 3 draft facts from resume.pdf. The file was not kept.")).toBeVisible();
+  await expect(page.getByText("Imported 5 draft facts from resume.pdf. The file was not kept.")).toBeVisible();
 
   const drafts = page.getByRole("region", { name: "Draft facts" });
   await expect(drafts.getByRole("textbox", { name: "Platform Engineer at Paper Trail" })).toBeVisible();
@@ -134,6 +134,10 @@ test("the job seeker reviews a multi-page PDF résumé and keeps their profile a
   })).toBeVisible();
   await expect(drafts.getByRole("textbox", { name: "by automating release checks.", exact: true })).toHaveCount(0);
   await expect(drafts.getByRole("textbox", { name: "EXPERIENCE", exact: true })).toHaveCount(0);
+  await expect(drafts.getByRole("textbox", { name: "Strengths", exact: true })).toHaveCount(0);
+  await expect(drafts.getByRole("textbox", { name: "Selected Impact", exact: true })).toHaveCount(0);
+  await expect(drafts.getByRole("textbox", { name: "Figma", exact: true })).toBeVisible();
+  await expect(drafts.getByRole("textbox", { name: "Strengths: Accessibility testing", exact: true })).toBeVisible();
   const secondPage = "Maintained Go and PostgreSQL services.";
   const item = factItem(page, secondPage, drafts);
   await item.getByRole("textbox").fill("Maintained PostgreSQL services.");
