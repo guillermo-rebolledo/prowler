@@ -162,7 +162,9 @@ function roleListingLinks(html: string, title: string) {
 }
 
 function extractRoles(commentId: number, raw: string): SourcePosting[] {
-  const html = sanitizeHtml(raw.replace(/<\/?(?:p|li|ul|ol|div|br|h[1-6])\b[^>]*>/gi, "\n"), {
+  const html = sanitizeHtml(raw
+    .replace(/\r?\n[ \t]*(?=(?:or|and)\s)/gi, " ")
+    .replace(/<\/?(?:p|li|ul|ol|div|br|h[1-6])\b[^>]*>/gi, "\n"), {
     allowedTags: ["a", "strong", "b", "i", "em", "code"],
     allowedAttributes: { a: ["href"] },
     allowedSchemes: ["http", "https", "mailto"],

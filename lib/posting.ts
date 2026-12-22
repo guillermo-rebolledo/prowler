@@ -26,7 +26,6 @@ export function employerListingUrl(value: string) {
   return url.href;
 }
 
-
 export function greenhouseListingUrl(board: string, postingId: string, region = "") {
   return `https://job-boards.${region}greenhouse.io/${board.toLowerCase()}/jobs/${postingId}`;
 }
