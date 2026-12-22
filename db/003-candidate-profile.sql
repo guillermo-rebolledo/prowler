@@ -10,7 +10,7 @@ CREATE TABLE IF NOT EXISTS candidate_profile_facts (
   status text NOT NULL DEFAULT 'draft' CHECK (status IN ('draft', 'approved')),
   imported_at timestamptz NOT NULL DEFAULT now(),
   approved_at timestamptz,
-  UNIQUE (job_seeker_id, source, source_reference, excerpt)
+  UNIQUE (job_seeker_id, source, excerpt)
 );
 
 COMMIT;

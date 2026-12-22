@@ -18,7 +18,11 @@ export function githubLogin(value: unknown) {
   return parsed.success ? parsed.data : null;
 }
 
-/** Public repositories the login owns, newest activity first. Unauthenticated, so GitHub rate-limits by IP. */
+/**
+ * Public repositories the login owns, newest activity first. Unauthenticated, so GitHub
+ * rate-limits by IP.
+ * ponytail: one page of 100. Follow the Link header if a job seeker owns more than that.
+ */
 export async function fetchRepositories(owner: string): Promise<GithubOutcome> {
   const origin = process.env.NODE_ENV === "development" && !process.env.VERCEL
     ? process.env.GITHUB_API_ORIGIN

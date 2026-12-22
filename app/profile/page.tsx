@@ -10,16 +10,15 @@ const sourceLabels = {
   github: "GitHub",
 };
 
-function Facts({ label, facts, children }: { label: string; facts: ProfileFact[]; children?: React.ReactNode }) {
+function Facts({ label, facts }: { label: string; facts: ProfileFact[] }) {
   return (
     <section className="facts" aria-label={label}>
       <h2>{label}</h2>
-      {children}
       <ul className="fact-list">
         {facts.map((item) => (
           <li key={item.id}>
             <form className="fact" action={saveFact.bind(null, item.id)}>
-              <textarea name="fact" rows={2} defaultValue={item.fact} aria-label={item.fact} />
+              <textarea name="fact" rows={2} maxLength={300} defaultValue={item.fact} aria-label={item.fact} />
               <div className="fact-actions">
                 <button className="secondary">Save fact</button>
                 <button className="secondary" formAction={removeFact.bind(null, item.id)}>Remove fact</button>
@@ -41,7 +40,7 @@ export default async function Profile({ searchParams }: PageProps<"/profile">) {
   await connection();
   const owner = githubLogin((await searchParams).github);
   const [facts, repositories] = await Promise.all([
-    listProfileFacts(null),
+    listProfileFacts(),
     owner ? fetchRepositories(owner) : undefined,
   ]);
   const drafts = facts.filter(({ status }) => status === "draft");
@@ -84,6 +83,7 @@ export default async function Profile({ searchParams }: PageProps<"/profile">) {
           <h2 id="import-title">Import</h2>
           <ImportForm action={importResume} submit="Import résumé">
             <label htmlFor="resume">Résumé (plain text or Markdown)</label>
+            <p className="muted">Lines that hold only contact details are skipped.</p>
             <input id="resume" name="resume" type="file" accept=".txt,.md,text/plain,text/markdown" />
           </ImportForm>
 
@@ -106,7 +106,7 @@ export default async function Profile({ searchParams }: PageProps<"/profile">) {
             <ImportForm action={addRepositories} submit="Add selected repositories">
               <input type="hidden" name="login" value={owner ?? ""} />
               <fieldset className="repositories">
-                <legend>Repositories contributing to the profile</legend>
+                <legend>Public repositories you own, forks aside</legend>
                 {repositories.repositories.map((repository) => (
                   <label key={repository.name}>
                     <input type="checkbox" name="repository" value={repository.name} />

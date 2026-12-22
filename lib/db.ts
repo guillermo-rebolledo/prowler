@@ -50,13 +50,13 @@ export type ProfileFact = ProfileFactInput & {
   status: ProfileFactStatus;
 };
 
-export async function listProfileFacts(status: ProfileFactStatus | null) {
+export async function listProfileFacts() {
   const result = await database().query<ProfileFact>(
     `SELECT id, source, source_reference, excerpt, fact, status
      FROM candidate_profile_facts
-     WHERE job_seeker_id = $1 AND ($2::text IS NULL OR status = $2)
+     WHERE job_seeker_id = $1
      ORDER BY source, imported_at, fact`,
-    [jobSeekerId, status],
+    [jobSeekerId],
   );
 
   return result.rows;
@@ -71,7 +71,7 @@ export async function importProfileFacts(facts: ProfileFactInput[]) {
      SELECT $1, input.source, input.source_reference, input.excerpt, input.fact
      FROM jsonb_to_recordset($2::jsonb)
        AS input(source text, source_reference text, excerpt text, fact text)
-     ON CONFLICT (job_seeker_id, source, source_reference, excerpt) DO NOTHING`,
+     ON CONFLICT (job_seeker_id, source, excerpt) DO NOTHING`,
     [jobSeekerId, JSON.stringify(facts)],
   );
 

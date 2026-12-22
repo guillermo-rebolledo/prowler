@@ -16,10 +16,15 @@ async function readUpload(entry: FormDataEntryValue | null): Promise<Upload> {
   if (entry.size > maxUploadBytes) return { failure: "That file is larger than 512 KB." };
 
   const name = entry.name.trim() || "upload";
-  return { name, text: await entry.text() };
+  const text = await entry.text();
+  if (text.includes("\u0000") || text.startsWith("%PDF")) {
+    return { failure: `${name} is not plain text. Export it as text, Markdown, or CSV first.` };
+  }
+
+  return { name, text };
 }
 
-function imported(count: number, name: string) {
+function confirmImport(count: number, name: string) {
   refresh();
   if (count === 0) return `No new facts found in ${name}.`;
   return `Imported ${count} draft ${count === 1 ? "fact" : "facts"} from ${name}. The file was not kept.`;
@@ -29,7 +34,7 @@ export async function importResume(_previous: string | null, form: FormData) {
   const upload = await readUpload(form.get("resume"));
   if ("failure" in upload) return upload.failure;
 
-  return imported(await importProfileFacts(resumeFacts(upload.name, upload.text)), upload.name);
+  return confirmImport(await importProfileFacts(resumeFacts(upload.name, upload.text)), upload.name);
 }
 
 export async function importLinkedin(_previous: string | null, form: FormData) {
@@ -46,7 +51,7 @@ export async function importLinkedin(_previous: string | null, form: FormData) {
     names.push(upload.name);
   }
 
-  return imported(await importProfileFacts(facts), names.join(", "));
+  return confirmImport(await importProfileFacts(facts), names.join(", "));
 }
 
 export async function addRepositories(_previous: string | null, form: FormData) {
@@ -60,7 +65,7 @@ export async function addRepositories(_previous: string | null, form: FormData) 
   if ("failure" in outcome) return outcome.failure;
 
   const facts = githubFacts(outcome.repositories.filter((repository) => selected.has(repository.name)));
-  return imported(await importProfileFacts(facts), `github.com/${owner}`);
+  return confirmImport(await importProfileFacts(facts), `github.com/${owner}`);
 }
 
 const factId = z.uuid();
@@ -68,9 +73,10 @@ const factText = z.string().trim().min(1).max(300);
 
 export async function saveFact(id: string, form: FormData) {
   const fact = factText.safeParse(form.get("fact"));
-  if (!factId.safeParse(id).success || !fact.success) return;
+  if (!factId.safeParse(id).success) return;
 
-  await editProfileFact(id, fact.data);
+  if (fact.success) await editProfileFact(id, fact.data);
+  // Always re-render: a rejected edit must show the stored fact again, not the typed text.
   refresh();
 }
 

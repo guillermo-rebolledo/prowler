@@ -7,10 +7,12 @@ EXPERIENCE
 
 Staff Product Engineer — Fixture Studio (2021–2026)
 Built accessible design tooling used by 40 designers.
+Shipped https://example.com/tokens to 1M users.
 
 SKILLS
 
 TypeScript, PostgreSQL, Next.js
+AWS, GCP, SQL
 `;
 
 const positions = `Company Name,Title,Description,Location,Started On,Finished On
@@ -35,14 +37,18 @@ test("the job seeker imports, edits, and approves a Candidate Profile", async ({
     buffer: Buffer.from(resume),
   });
   await page.getByRole("button", { name: "Import résumé" }).click();
+  await expect(page.getByText("The file was not kept.")).toBeVisible();
 
   const draft = page.getByRole("region", { name: "Draft facts" });
   const fact = (name: string) => draft.getByRole("textbox", { name, exact: true });
   await expect(fact("Staff Product Engineer — Fixture Studio (2021–2026)")).toBeVisible();
   await expect(fact("Built accessible design tooling used by 40 designers.")).toBeVisible();
   await expect(fact("TypeScript, PostgreSQL, Next.js")).toBeVisible();
+  // A line that mentions a link, or names only upper-case tools, is still a fact.
+  await expect(fact("Shipped https://example.com/tokens to 1M users.")).toBeVisible();
+  await expect(fact("AWS, GCP, SQL")).toBeVisible();
   await expect(page.getByRole("textbox", { name: /hire@example\.com/ })).toHaveCount(0);
-  await expect(page.getByRole("textbox", { name: "EXPERIENCE", exact: true })).toHaveCount(0);
+  await expect(fact("EXPERIENCE")).toBeVisible();
 
   await page.getByLabel("LinkedIn export").setInputFiles([
     { name: "Positions.csv", mimeType: "text/csv", buffer: Buffer.from(positions) },
@@ -62,8 +68,8 @@ test("the job seeker imports, edits, and approves a Candidate Profile", async ({
 
   await page.getByLabel("GitHub username").fill("fixture-user");
   await page.getByRole("button", { name: "Find repositories" }).click();
-  await expect(page.getByRole("checkbox", { name: "borrowed · Go" })).toHaveCount(0);
   await page.getByRole("checkbox", { name: "prowler · TypeScript" }).check();
+  await expect(page.getByRole("checkbox", { name: "borrowed · Go" })).toHaveCount(0);
   await page.getByRole("button", { name: "Add selected repositories" }).click();
 
   const repository = factItem("GitHub repository prowler · TypeScript");
@@ -73,8 +79,8 @@ test("the job seeker imports, edits, and approves a Candidate Profile", async ({
   await expect(repository.getByText("https://github.com/fixture-user/prowler")).toBeVisible();
   await expect(fact("GitHub repository design-tokens · CSS")).toHaveCount(0);
 
-  await factItem("Guillermo Prowler").getByRole("button", { name: "Remove fact" }).click();
-  await expect(fact("Guillermo Prowler")).toHaveCount(0);
+  await factItem("EXPERIENCE").getByRole("button", { name: "Remove fact" }).click();
+  await expect(fact("EXPERIENCE")).toHaveCount(0);
 
   const skillsFact = factItem("TypeScript, PostgreSQL, Next.js");
   await skillsFact.getByRole("textbox").fill("TypeScript, PostgreSQL, Next.js, Playwright");

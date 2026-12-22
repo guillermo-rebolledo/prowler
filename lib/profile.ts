@@ -1,3 +1,5 @@
+import { repositoryLabel, type GithubRepository } from "./github";
+
 export type ProfileSource = "resume" | "linkedin" | "github";
 
 export type ProfileFactInput = {
@@ -11,11 +13,17 @@ const maxFacts = 200;
 const maxExcerpt = 600;
 const maxFact = 300;
 const bullet = /^[-*•·]\s+/;
-// ponytail: naive redaction. Contact details that look like prose still reach the draft list,
-// where the job seeker removes them before approving. Tighten if a real import leaks one.
-const contactDetails = /[\w.+-]+@[\w-]+\.\w|https?:\/\/|\bwww\.|^[+(]?\d[\d ()+.-]{6,}$/i;
-// ponytail: a heading is an unindented line with no lowercase letters, or a Markdown heading.
-const heading = /^#{1,6}\s|^[^a-z]{1,40}$/;
+const markdownHeading = /^#{1,6}\s/;
+const contact = /^(?:[\w.+-]+@[\w-]+\.\w+|(?:https?:\/\/|www\.)\S+|[+(]?\d[\d ()+.-]{6,})$/i;
+
+/**
+ * A line carrying nothing but contact details, so the profile never starts with an address
+ * or a phone number. A line that merely mentions a link keeps its wording: skipping it
+ * silently would hide a fact the job seeker never got to inspect.
+ */
+function contactDetails(line: string) {
+  return line.split(/\s*[·|•]\s*|\s{2,}/).every((part) => contact.test(part.trim()));
+}
 
 function fact(source: ProfileSource, reference: string, excerpt: string, text: string): ProfileFactInput {
   return {
@@ -86,20 +94,21 @@ export function resumeFacts(fileName: string, text: string) {
   const facts = text
     .split(/\r?\n/)
     .map((line) => line.replace(bullet, "").trim())
-    .filter((line) => line.length >= 3 && !contactDetails.test(line) && !heading.test(line))
+    .filter((line) => line.length >= 3 && !markdownHeading.test(line) && !contactDetails(line))
     .map((line) => fact("resume", fileName, line, line));
 
   return facts.slice(0, maxFacts);
 }
 
 /** One fact per repository the job seeker selected, with the repository page as its reference. */
-export function githubFacts(repositories: { name: string; html_url: string; description?: string | null; language?: string | null }[]) {
+export function githubFacts(repositories: GithubRepository[]) {
   return repositories
     .map((repository) => fact(
       "github",
       repository.html_url,
-      repository.description?.trim() || `Public repository with no description. Language: ${repository.language ?? "unknown"}.`,
-      `GitHub repository ${repository.name}${repository.language ? ` · ${repository.language}` : ""}`,
+      repository.description?.trim()
+        || `${repository.name} is a public ${repository.language ?? "unknown-language"} repository with no description.`,
+      `GitHub repository ${repositoryLabel(repository)}`,
     ))
     .slice(0, maxFacts);
 }
