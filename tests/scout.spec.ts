@@ -14,6 +14,7 @@ test("review decisions follow an Opportunity through a Greenhouse refresh", asyn
     .getByRole("link", { name, exact: true }).click();
 
   await page.goto("/");
+  await expect(page.getByText("No opportunities awaiting assessment.")).toBeVisible();
   await expect(page.getByText("No scouting runs yet.")).toBeVisible();
   await scout();
   await expect(page.getByText("Succeeded · 3 postings")).toBeVisible({ timeout: 20_000 });
@@ -22,7 +23,16 @@ test("review decisions follow an Opportunity through a Greenhouse refresh", asyn
   await expect(page.getByText("Succeeded · 3 postings")).toBeVisible();
   await expect(page.getByText("Assessment pending", { exact: true })).toHaveCount(3);
 
-  await openOpportunity("Product Engineer");
+  const product = page.getByRole("link", { name: "Product Engineer", exact: true });
+  await product.focus();
+  await page.keyboard.press("Enter");
+  await expect(page.getByRole("dialog", { name: "Product Engineer" })).toBeVisible();
+  await expect(drawer.getByRole("button", { name: "Close" })).toBeFocused();
+  await page.keyboard.press("Shift+Tab");
+  await expect(drawer.getByRole("button", { name: "Dismiss" })).toBeFocused();
+  await closeDrawer();
+  await expect(product).toBeFocused();
+  await page.keyboard.press("Enter");
   await expect(drawer.getByText("Build accessible tools for designers.")).toBeVisible();
   await expect(drawer.getByText("Fixture Studio")).toBeVisible();
   await expect(drawer.getByRole("link", { name: "Company website" })).toHaveAttribute("href", "https://example.com/");
@@ -31,6 +41,7 @@ test("review decisions follow an Opportunity through a Greenhouse refresh", asyn
   await expect(reviewStatus).toHaveText("Saved");
   await expect(drawer.getByRole("button", { name: "Save opportunity" })).toBeFocused();
   await closeDrawer();
+  await expect(page.getByRole("link", { name: "Awaiting assessment" })).toBeFocused();
 
   await openOpportunity("Platform Engineer");
   await expect(drawer.getByRole("heading", { name: "Platform Engineer" })).toBeVisible();
@@ -56,9 +67,11 @@ test("review decisions follow an Opportunity through a Greenhouse refresh", asyn
   await showView("Saved");
   await expect(page.getByRole("link", { name: "Senior Product Engineer", exact: true })).toHaveCount(1);
 
+  await page.setViewportSize({ width: 375, height: 812 });
   await request.post("http://127.0.0.1:3147/incomplete");
   await scout();
   await expect(page.getByText("Failed · Greenhouse returned an incomplete job list.")).toBeVisible({ timeout: 20_000 });
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(375);
   await expect(page.getByText("Needs verification", { exact: true })).toBeVisible();
 
   await request.post("http://127.0.0.1:3147/updated");
@@ -126,6 +139,8 @@ test("review decisions follow an Opportunity through a Greenhouse refresh", asyn
   await scout();
   try {
     await expect.poll(async () => (await request.get("http://127.0.0.1:3147/held")).status()).toBe(200);
+    await expect(page.getByText("Scouting…", { exact: true })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Scout now" })).toBeDisabled();
     await request.post("http://127.0.0.1:3147/updated");
     await otherTab.getByRole("button", { name: "Scout now" }).click();
     await expect(otherTab.getByText("Succeeded · 3 postings")).toHaveCount(5, { timeout: 10_000 });

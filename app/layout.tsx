@@ -12,13 +12,13 @@ export const metadata: Metadata = {
 export default function RootLayout({ children }: { children: ReactNode }) {
   return (
     <html lang="en">
-      <body>
-        <header className="masthead">
-          <div className="wrap">
-            <span className="wordmark">Prowler</span>
-            <nav aria-label="Sections">
-              <Link href="/">Opportunities</Link>
-              <Link href="/profile">Candidate Profile</Link>
+      <body className="font-sans">
+        <header className="border-b bg-card">
+          <div className="mx-auto flex min-h-16 w-full max-w-6xl flex-wrap items-center justify-between gap-x-6 gap-y-2 px-4 py-2">
+            <span className="text-lg font-bold tracking-tight">Prowler</span>
+            <nav aria-label="Sections" className="flex flex-wrap items-center gap-x-5 gap-y-1 text-sm font-semibold text-muted-foreground">
+              <Link className="py-1 underline-offset-4 hover:text-primary hover:underline" href="/">Opportunities</Link>
+              <Link className="py-1 underline-offset-4 hover:text-primary hover:underline" href="/profile">Candidate Profile</Link>
             </nav>
           </div>
         </header>

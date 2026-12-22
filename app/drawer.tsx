@@ -1,34 +1,40 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useEffect, useRef, type ReactNode } from "react";
+import type { ReactNode } from "react";
+import { Button } from "@/components/ui/button";
+import { Sheet, SheetClose, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 
-export function Drawer({ closeUrl, children }: { closeUrl: string; children: ReactNode }) {
-  const ref = useRef<HTMLDialogElement>(null);
+export function Drawer({ closeUrl, opportunityId, title, subtitle, children }: {
+  closeUrl: string;
+  opportunityId: string;
+  title: string;
+  subtitle: string;
+  children: ReactNode;
+}) {
   const router = useRouter();
 
-  useEffect(() => {
-    const dialog = ref.current;
-    dialog?.showModal();
-    return () => dialog?.close();
-  }, []);
-
-  function close() {
-    router.replace(closeUrl, { scroll: false });
-  }
-
   return (
-    <dialog
-      ref={ref}
-      className="drawer"
-      aria-labelledby="opportunity-title"
-      onCancel={(event) => { event.preventDefault(); close(); }}
-    >
-      <div className="drawer-bar">
-        <span>Opportunity details</span>
-        <button type="button" className="secondary" onClick={close}>Close</button>
-      </div>
-      {children}
-    </dialog>
+    <Sheet defaultOpen disablePointerDismissal onOpenChangeComplete={(open) => {
+      if (!open) router.replace(closeUrl, { scroll: false });
+    }}>
+      <SheetContent
+        className="gap-0 data-[side=right]:w-full data-[side=right]:sm:max-w-2xl motion-reduce:transition-none"
+        showCloseButton={false}
+        finalFocus={() => document.getElementById(`opportunity-${opportunityId}`) ?? document.getElementById("active-opportunity-view")}
+      >
+        <div className="flex shrink-0 items-center justify-between gap-4 border-b px-4 py-3 sm:px-6">
+          <span className="text-muted-foreground">Opportunity details</span>
+          <SheetClose render={<Button variant="outline" />}>Close</SheetClose>
+        </div>
+        <div className="min-h-0 overflow-y-auto px-4 pb-8 sm:px-6">
+          <SheetHeader className="gap-2 px-0 py-5">
+            <SheetTitle className="font-editorial text-3xl leading-tight font-normal wrap-anywhere sm:text-5xl">{title}</SheetTitle>
+            <SheetDescription className="wrap-anywhere">{subtitle}</SheetDescription>
+          </SheetHeader>
+          {children}
+        </div>
+      </SheetContent>
+    </Sheet>
   );
 }

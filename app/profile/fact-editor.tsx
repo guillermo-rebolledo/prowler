@@ -1,6 +1,7 @@
 "use client";
 
 import { useRef, useState, useTransition, type ReactNode } from "react";
+import { Button } from "@/components/ui/button";
 import { removeAllFacts, saveAllFacts } from "./actions";
 
 export function FactEditor({ children }: { children: ReactNode }) {
@@ -30,12 +31,14 @@ export function FactEditor({ children }: { children: ReactNode }) {
 
   return (
     <>
-      <div className="fact-actions">
-        <button type="button" className="secondary" disabled={pending} onClick={saveAll}>Save all facts</button>
-        <button type="button" className="secondary" disabled={pending} onClick={removeAll}>Remove all facts</button>
+      <div className="flex flex-wrap gap-2">
+        <Button type="button" variant="outline" disabled={pending} onClick={saveAll}>Save all facts</Button>
+        <Button type="button" variant="outline" disabled={pending} onClick={removeAll}>Remove all facts</Button>
       </div>
-      <p className="muted" role="status">{message}</p>
-      <div ref={facts}>{children}</div>
+      <div className="flex flex-col gap-5">
+        <p className="text-sm text-muted-foreground empty:-mb-5" role="status">{message}</p>
+        <div ref={facts} className="flex flex-col gap-6">{children}</div>
+      </div>
     </>
   );
 }
