@@ -2,7 +2,9 @@
 
 # Prowler
 
-Prowler is a private, single-user app for scouting tech jobs. **Scout now** starts a durable workflow that fetches a configured Greenhouse board. Open an Opportunity to read the job description and visit the original listing. Save it to find it again in the Saved view.
+Prowler is a private, single-user app for scouting tech jobs. **Scout now** starts a durable workflow that fetches a configured Greenhouse board. Open an Opportunity to read the job description and visit the original listing. **Save** keeps it in Saved, **Review later** moves it to the Later Queue, and **Dismiss** removes it from the inbox.
+
+The next complete Greenhouse job list confirms whether a posting is open or closed. If a fetch fails, previously open postings show **Needs verification**. Saved and deferred Opportunities remain accessible as their availability changes.
 
 ## Local development
 

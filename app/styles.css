@@ -58,7 +58,7 @@ button.secondary { background: transparent; border-color: var(--rule); color: va
   align-items: start;
   margin-top: 2.6rem;
 }
-.tabs { display: flex; gap: 1.5rem; border-bottom: 1px solid var(--rule); }
+.tabs { display: flex; flex-wrap: wrap; gap: 0 clamp(.75rem, 3vw, 1.5rem); border-bottom: 1px solid var(--rule); }
 .tabs a {
   color: var(--muted);
   font-weight: 650;
@@ -91,6 +91,10 @@ button.secondary { background: transparent; border-color: var(--rule); color: va
   font-size: .78rem;
   font-weight: 650;
 }
+.badges, .review-actions { display: flex; flex-wrap: wrap; gap: .4rem; }
+.availability[data-state="needs_verification"] { background: #f3e9cf; color: #664a14; }
+.availability[data-state="closed"] { background: #efe6e2; color: #713d32; }
+.review-status { margin-bottom: .65rem; }
 .empty { margin: 0; color: var(--muted); padding: 1.25rem 0; }
 .scouting { background: var(--surface); border: 1px solid var(--rule); border-radius: 10px; padding: 1.2rem; }
 .scouting h2 { margin: 0 0 .2rem; font-size: 1.25rem; }

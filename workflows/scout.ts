@@ -1,5 +1,5 @@
 import { getWorkflowMetadata } from "workflow";
-import { beginRun, completeGreenhouseRun, failRun } from "../lib/db";
+import { beginRun, finishGreenhouseRun } from "../lib/db";
 import { fetchGreenhouse, type GreenhouseBoard } from "../lib/greenhouse";
 
 export async function scoutGreenhouse(id: string, board: GreenhouseBoard) {
@@ -9,7 +9,7 @@ export async function scoutGreenhouse(id: string, board: GreenhouseBoard) {
       await scoutBoard(id, board);
     }
   } catch (error) {
-    await markFailed(id);
+    await markFailed(id, board.token);
     throw error;
   }
 }
@@ -21,16 +21,13 @@ async function markRunning(id: string, boardToken: string, workflowRunId: string
 
 async function scoutBoard(id: string, board: GreenhouseBoard) {
   "use step";
-  const result = await fetchGreenhouse(board);
-  if (result.failure) {
-    await failRun(id, result.failure);
-    return;
-  }
-
-  await completeGreenhouseRun(id, board.token, result.postings);
+  await finishGreenhouseRun(id, board.token, await fetchGreenhouse(board));
 }
 
-async function markFailed(id: string) {
+async function markFailed(id: string, boardToken: string) {
   "use step";
-  await failRun(id, "Scouting could not finish. See the workflow run for details.");
+  await finishGreenhouseRun(id, boardToken, {
+    checkedAt: new Date().toISOString(),
+    failure: "Scouting could not finish. See the workflow run for details.",
+  });
 }
