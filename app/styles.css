@@ -70,28 +70,3 @@
     @apply rounded-xs outline-2 outline-offset-2 outline-ring;
   }
 }
-
-/* Tailwind's reset also applies to the sanitized markup from job boards. */
-@layer components {
-  .job-description {
-    @apply leading-relaxed wrap-anywhere;
-
-    :where(h2, h3, h4, h5) {
-      @apply mt-4 font-semibold;
-    }
-
-    :where(p, ul, ol, blockquote, table) {
-      @apply my-3;
-    }
-
-    :where(ul, ol) {
-      @apply ps-5;
-    }
-
-    ul { @apply list-disc; }
-    ol { @apply list-decimal; }
-    blockquote { @apply border-s-2 ps-3; }
-    a { @apply text-primary underline underline-offset-4; }
-    :where(td, th) { @apply border px-2 py-1; }
-  }
-}

@@ -5,9 +5,10 @@ import type { ReactNode } from "react";
 import { Button } from "@/components/ui/button";
 import { Sheet, SheetClose, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 
-export function Drawer({ closeUrl, opportunityId, title, subtitle, children }: {
+export function Drawer({ closeUrl, returnFocusId, fallbackFocusId, title, subtitle, children }: {
   closeUrl: string;
-  opportunityId: string;
+  returnFocusId: string;
+  fallbackFocusId: string;
   title: string;
   subtitle: string;
   children: ReactNode;
@@ -21,7 +22,7 @@ export function Drawer({ closeUrl, opportunityId, title, subtitle, children }: {
       <SheetContent
         className="gap-0 data-[side=right]:w-full data-[side=right]:sm:max-w-2xl motion-reduce:transition-none"
         showCloseButton={false}
-        finalFocus={() => document.getElementById(`opportunity-${opportunityId}`) ?? document.getElementById("active-opportunity-view")}
+        finalFocus={() => document.getElementById(returnFocusId) ?? document.getElementById(fallbackFocusId)}
       >
         <div className="flex shrink-0 items-center justify-between gap-4 border-b px-4 py-3 sm:px-6">
           <span className="text-muted-foreground">Opportunity details</span>

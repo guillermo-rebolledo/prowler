@@ -25,14 +25,14 @@ export function ImportForm({ action, submit, feedbackId, children }: {
       <FieldGroup className="items-start gap-2">
         {children}
         <Button type="submit" disabled={pending}>{pending ? "Importing…" : submit}</Button>
-        <p
-          id={feedbackId}
-          role="status"
-          className={cn("wrap-anywhere empty:-mt-2", sizeError ? "text-destructive" : "text-muted-foreground")}
-        >
-          {pending ? "Importing…" : sizeError ? profileUploadLimitError : message}
-        </p>
       </FieldGroup>
+      <p
+        id={feedbackId}
+        role="status"
+        className={cn("wrap-anywhere not-empty:mt-2", sizeError ? "text-destructive" : "text-muted-foreground")}
+      >
+        {pending ? "Importing…" : sizeError ? profileUploadLimitError : message}
+      </p>
     </form>
   );
 }

@@ -3,14 +3,14 @@ import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Empty, EmptyDescription } from "@/components/ui/empty";
-import { Field, FieldDescription, FieldGroup, FieldLabel, FieldLegend, FieldSet } from "@/components/ui/field";
+import { Field, FieldDescription, FieldError, FieldGroup, FieldLabel, FieldLegend, FieldSet } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
-import { Textarea } from "@/components/ui/textarea";
-import { Dashboard } from "../dashboard";
 import { listProfileFacts, type ProfileFact } from "../../lib/db";
 import { fetchRepositories, githubLogin, repositoryLabel } from "../../lib/github";
-import { addRepositories, approve, importLinkedin, importResume, removeFact, saveFact } from "./actions";
-import { FactEditor } from "./fact-editor";
+import { profileUploadLimitKilobytes } from "../../lib/profile";
+import { Dashboard } from "../dashboard";
+import { addRepositories, approve, importLinkedin, importResume } from "./actions";
+import { FactEditor, FactForm } from "./fact-editor";
 import { ImportForm } from "./import-form";
 
 const sourceLabels = {
@@ -26,27 +26,7 @@ function Facts({ label, facts }: { label: string; facts: ProfileFact[] }) {
       <ul role="list" className="mt-2 divide-y border-y">
         {facts.map((item) => (
           <li key={item.id} className="flex flex-col gap-2 py-3">
-            <form action={saveFact.bind(null, item.id)}>
-              <FieldGroup className="gap-2">
-                <Field>
-                  <Textarea
-                    name="fact"
-                    rows={2}
-                    maxLength={300}
-                    defaultValue={item.fact}
-                    aria-label={item.fact}
-                    data-fact-id={item.id}
-                    data-fact-status={item.status}
-                  />
-                </Field>
-                <div className="flex flex-wrap gap-2">
-                  <Button type="submit" variant="outline" size="sm">Save fact</Button>
-                  <Button type="submit" variant="outline" size="sm" formAction={removeFact.bind(null, item.id)}>
-                    Remove fact
-                  </Button>
-                </div>
-              </FieldGroup>
-            </form>
+            <FactForm id={item.id} fact={item.fact} status={item.status} />
             <details className="text-sm text-muted-foreground wrap-anywhere">
               <summary className="w-fit cursor-pointer">{sourceLabels[item.source]} · evidence</summary>
               {item.excerpt !== item.fact && (
@@ -63,7 +43,9 @@ function Facts({ label, facts }: { label: string; facts: ProfileFact[] }) {
 
 export default async function Profile({ searchParams }: PageProps<"/profile">) {
   await connection();
-  const owner = githubLogin((await searchParams).github);
+  const { github } = await searchParams;
+  const owner = githubLogin(github);
+  const invalidLogin = github !== undefined && !owner;
   const [facts, repositories] = await Promise.all([
     listProfileFacts(),
     owner ? fetchRepositories(owner) : undefined,
@@ -128,7 +110,7 @@ export default async function Profile({ searchParams }: PageProps<"/profile">) {
                   aria-describedby="resume-help resume-feedback"
                 />
                 <FieldDescription id="resume-help">
-                  Up to 512 KB. PDFs need selectable text. Lines containing only contact details are skipped.
+                  Up to {profileUploadLimitKilobytes} KB. PDFs need selectable text. Lines containing only contact details are skipped.
                 </FieldDescription>
               </Field>
             </ImportForm>
@@ -142,9 +124,18 @@ export default async function Profile({ searchParams }: PageProps<"/profile">) {
 
             <form>
               <FieldGroup className="items-start gap-2">
-                <Field>
+                <Field data-invalid={invalidLogin || undefined}>
                   <FieldLabel htmlFor="github">GitHub username</FieldLabel>
-                  <Input id="github" name="github" type="text" defaultValue={owner ?? ""} autoComplete="off" />
+                  <Input
+                    id="github"
+                    name="github"
+                    type="text"
+                    defaultValue={owner ?? ""}
+                    autoComplete="off"
+                    aria-invalid={invalidLogin || undefined}
+                    aria-describedby={invalidLogin ? "github-login-error" : undefined}
+                  />
+                  {invalidLogin && <FieldError id="github-login-error">That GitHub username is not valid.</FieldError>}
                 </Field>
                 <Button type="submit">Find repositories</Button>
               </FieldGroup>

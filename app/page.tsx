@@ -13,6 +13,7 @@ import { Dashboard } from "./dashboard";
 import { Drawer } from "./drawer";
 import { RefreshRuns } from "./refresh-runs";
 import { ScoutButton } from "./scout-button";
+import descriptionStyles from "./job-description.module.css";
 
 const dateFormat = new Intl.DateTimeFormat("en", {
   dateStyle: "medium",
@@ -32,15 +33,21 @@ const reviewDecisions = {
   dismissed: { label: "Dismissed", action: "Dismiss" },
 } satisfies Record<ReviewDecision, { label: string; action: string }>;
 
-const availabilityLabels = {
-  open: "Open",
-  closed: "Closed",
-  needs_verification: "Needs verification",
-};
+const availabilityBadges = {
+  open: { label: "Open", variant: "secondary" },
+  closed: { label: "Closed", variant: "destructive" },
+  needs_verification: { label: "Needs verification", variant: "outline" },
+} as const;
 
-function AvailabilityBadge({ availability }: { availability: keyof typeof availabilityLabels }) {
-  const variant = availability === "open" ? "secondary" : availability === "closed" ? "destructive" : "outline";
-  return <Badge variant={variant}>{availabilityLabels[availability]}</Badge>;
+const activeViewLinkId = "active-opportunity-view";
+
+function opportunityLinkId(id: string) {
+  return `opportunity-${id}`;
+}
+
+function AvailabilityBadge({ availability }: { availability: keyof typeof availabilityBadges }) {
+  const { label, variant } = availabilityBadges[availability];
+  return <Badge variant={variant}>{label}</Badge>;
 }
 
 function runOutcome(run: ScoutingRun) {
@@ -85,7 +92,7 @@ export default async function Home({ searchParams }: PageProps<"/">) {
                 <Link
                   key={href}
                   href={href}
-                  id={active ? "active-opportunity-view" : undefined}
+                  id={active ? activeViewLinkId : undefined}
                   aria-current={active ? "page" : undefined}
                   className="rounded-none border-b-2 border-transparent px-1 py-2 text-sm font-semibold text-muted-foreground hover:text-primary aria-[current=page]:border-primary aria-[current=page]:text-primary"
                 >
@@ -105,7 +112,7 @@ export default async function Home({ searchParams }: PageProps<"/">) {
                 <li key={item.id} className="grid gap-x-3 gap-y-1 py-4 min-[32rem]:grid-cols-[minmax(0,1fr)_auto] min-[32rem]:items-baseline">
                   <h2 className="text-lg font-semibold wrap-anywhere">
                     <Link
-                      id={`opportunity-${item.id}`}
+                      id={opportunityLinkId(item.id)}
                       className="underline-offset-4 hover:text-primary hover:underline"
                       href={{ pathname: "/", query: { view: activeView.value ?? undefined, opportunity: item.id } }}
                       scroll={false}
@@ -168,7 +175,8 @@ export default async function Home({ searchParams }: PageProps<"/">) {
         <Drawer
           key={detail.id}
           closeUrl={activeView.href}
-          opportunityId={detail.id}
+          returnFocusId={opportunityLinkId(detail.id)}
+          fallbackFocusId={activeViewLinkId}
           title={detail.title}
           subtitle={detail.location ? `${detail.company_name} · ${detail.location}` : detail.company_name}
         >
@@ -201,7 +209,7 @@ export default async function Home({ searchParams }: PageProps<"/">) {
           <section className="mt-6 border-t pt-4" aria-labelledby="description-title">
             <h3 id="description-title" className="text-base font-semibold">Job description</h3>
             {detail.description_html
-              ? <div className="job-description overflow-x-auto" dangerouslySetInnerHTML={{ __html: detail.description_html }} />
+              ? <div className={cn(descriptionStyles.body, "overflow-x-auto")} dangerouslySetInnerHTML={{ __html: detail.description_html }} />
               : <p className="mt-2 text-muted-foreground">No description provided.</p>}
           </section>
         </Drawer>

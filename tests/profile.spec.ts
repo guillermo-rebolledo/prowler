@@ -79,7 +79,11 @@ test("the job seeker imports, edits, and approves a Candidate Profile", async ({
     .toBeVisible();
   await expect(current.getByText("Positions.csv")).toBeVisible();
 
-  await page.getByLabel("GitHub username").fill("fixture-user");
+  const username = page.getByLabel("GitHub username");
+  await username.fill("invalid username");
+  await page.getByRole("button", { name: "Find repositories" }).click();
+  await expect(username).toHaveAccessibleDescription(/GitHub username is not valid/);
+  await username.fill("fixture-user");
   await page.getByRole("button", { name: "Find repositories" }).click();
   await page.getByRole("checkbox", { name: "prowler · TypeScript" }).check();
   await expect(page.getByRole("checkbox", { name: "borrowed · Go" })).toHaveCount(0);
@@ -96,6 +100,10 @@ test("the job seeker imports, edits, and approves a Candidate Profile", async ({
   await expect(fact("EXPERIENCE")).toHaveCount(0);
 
   const skillsFact = factItem(page, "TypeScript, PostgreSQL, Next.js");
+  await skillsFact.getByRole("textbox").fill("   ");
+  await skillsFact.getByRole("button", { name: "Save fact" }).click();
+  await expect(skillsFact.getByRole("textbox")).toHaveAccessibleDescription(/Each fact needs 1 to 300 characters/);
+  await expect(skillsFact.getByRole("textbox")).toHaveValue("TypeScript, PostgreSQL, Next.js");
   await skillsFact.getByRole("textbox").fill("TypeScript, PostgreSQL, Next.js, Playwright");
   await skillsFact.getByRole("button", { name: "Save fact" }).click();
   const saved = page.getByRole("region", { name: "Saved facts" });
