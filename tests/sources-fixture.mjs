@@ -7,6 +7,8 @@ let state = "initial";
 let matchingCalls = [];
 const evidence = "Build observability dashboards for distributed systems.";
 let heldBoardResponse;
+let greenhouseAttempts = [];
+let hackerNewsFetches = 0;
 
 const jobs = ["Product Engineer", "Design Engineer", "Platform Engineer"].map((title, index) => ({
   id: 401 + index,
@@ -90,6 +92,21 @@ const repositories = [
 createServer(async (request, response) => {
   response.setHeader("Content-Type", "application/json");
   const requestedState = request.url?.slice(1);
+  if (request.url?.startsWith("/api/v3/") && request.headers.authorization === "Bearer fixture-queue-token") {
+    response.writeHead(204).end();
+    return;
+  }
+  if (request.method === "POST" && request.url === "/scouting-rate-limit") {
+    state = "rate-limit";
+    greenhouseAttempts = [];
+    hackerNewsFetches = 0;
+    response.end("{}");
+    return;
+  }
+  if (request.url === "/scouting-attempts") {
+    response.end(JSON.stringify({ greenhouseAttempts, hackerNewsFetches }));
+    return;
+  }
   if (request.url === "/held") {
     response.writeHead(heldBoardResponse ? 200 : 425).end("{}");
     return;
@@ -108,6 +125,7 @@ createServer(async (request, response) => {
   }
 
   if (request.url === "/v0/user/whoishiring.json") {
+    hackerNewsFetches++;
     if (state === "hn-second") {
       response.writeHead(404).end("{}");
       return;
@@ -198,6 +216,17 @@ createServer(async (request, response) => {
   }
 
   if (request.url === "/v1/boards/fixture/jobs?content=true") {
+    if (state === "rate-limit") {
+      const attempts = greenhouseAttempts.push(Date.now());
+      if (attempts === 1) {
+        response.writeHead(429, { "Retry-After": "5" }).end("{}");
+        return;
+      }
+      if (attempts === 2) {
+        response.writeHead(503).end("{}");
+        return;
+      }
+    }
     if (state === "failure" || state === "hn-first") {
       response.writeHead(404).end("{}");
       return;

@@ -6,16 +6,16 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Empty, EmptyDescription } from "@/components/ui/empty";
 import { cn } from "@/lib/utils";
-import { getFitAssessments, getMatchingContext, getOpportunity, listOpportunities, listRuns, type ReviewDecision, type ScoutingRun } from "../lib/db";
+import { getFitAssessments, getMatchingContext, getOpportunity, getScoutingStatus, lastSuccessfulFetches, listOpportunities, listRuns, type ReviewDecision, type ScoutingRun } from "../lib/db";
 import { matchingInput, type FitAssessment, type FitRating } from "../lib/fit";
 import { configuredBoard } from "../lib/greenhouse";
 import { criterionLabels } from "../lib/preferences";
 import { isScreenedOut, screen, type CriterionResult } from "../lib/screening";
-import { review, scoutNow } from "./actions";
+import { review } from "./actions";
 import { Dashboard } from "./dashboard";
 import { Drawer } from "./drawer";
 import { RefreshRuns } from "./refresh-runs";
-import { ScoutButton } from "./scout-button";
+import { ScoutForm } from "./scout-form";
 import descriptionStyles from "./job-description.module.css";
 
 const dateFormat = new Intl.DateTimeFormat("en", {
@@ -159,7 +159,8 @@ export default async function Home({ searchParams }: PageProps<"/">) {
   const board = configuredBoard();
 
   // A terminal run must be followed by reads that can see its committed posting changes.
-  const runs = await listRuns();
+  const { activeId, cooldownUntil } = await getScoutingStatus();
+  const [runs, lastFetches] = await Promise.all([listRuns(), lastSuccessfulFetches()]);
   const [listed, detail, context] = await Promise.all([
     listOpportunities(activeView.decision),
     selected.success ? getOpportunity(selected.data) : undefined,
@@ -194,7 +195,8 @@ export default async function Home({ searchParams }: PageProps<"/">) {
   const detailAssessment = detail && assessments.get(detail.id);
   const criteriaResults = detail ? results.get(detail.id) ?? [] : [];
 
-  const activeRun = runs.some((run) => run.assessment_pending || run.status === "queued" || run.status === "running");
+  const sources = [{ label: "Hacker News", source: "hacker-news", token: "whoishiring" }];
+  if (board) sources.push({ label: "Greenhouse", source: "greenhouse", token: board.token });
   const awaitingReassessment = Boolean(process.env.OPENAI_API_KEY) && assessmentKeys.some(({ id }) =>
     postings.get(id)?.availability !== "closed" && !assessments.has(id));
 
@@ -261,7 +263,27 @@ export default async function Home({ searchParams }: PageProps<"/">) {
               </CardDescription>
             </CardHeader>
             <CardContent className="flex flex-col gap-4">
-              <form action={scoutNow}><ScoutButton disabled={activeRun} /></form>
+              <div className="space-y-2">
+                <ScoutForm disabled={Boolean(activeId || cooldownUntil)} />
+                <p className="empty:hidden text-sm text-muted-foreground" role="status">
+                  {activeId ? "Scouting is in progress." : cooldownUntil && (
+                    <>Scout now available at <time dateTime={cooldownUntil.toISOString()}>{dateFormat.format(cooldownUntil)} UTC</time>.</>
+                  )}
+                </p>
+              </div>
+              <dl className="space-y-2 text-sm">
+                {sources.map(({ label, source, token }) => {
+                  const checkedAt = lastFetches.find((row) => row.source === source && row.board_token === token)?.checked_at;
+                  return (
+                    <div key={source}>
+                      <dt className="font-medium">{label} last successful fetch</dt>
+                      <dd className="text-muted-foreground">
+                        {checkedAt ? <time dateTime={checkedAt.toISOString()}>{dateFormat.format(checkedAt)} UTC</time> : "No successful fetch yet."}
+                      </dd>
+                    </div>
+                  );
+                })}
+              </dl>
               <section aria-labelledby="runs-title">
                 <h3 id="runs-title" className="font-semibold">Recent runs</h3>
                 <div aria-live="polite">
@@ -272,7 +294,10 @@ export default async function Home({ searchParams }: PageProps<"/">) {
                       {runs.map((run) => (
                         <li key={run.id} className="flex flex-col gap-1 py-2 wrap-anywhere">
                           <div className="flex flex-wrap justify-between gap-x-2 text-xs text-muted-foreground">
-                            <span>{run.source === "greenhouse" ? `Greenhouse · ${run.board_token}` : "Hacker News"}</span>
+                            <span>
+                              {run.source === "greenhouse" ? `Greenhouse · ${run.board_token}` : "Hacker News"}
+                              {run.trigger && ` · ${run.trigger === "scheduled" ? "Scheduled" : "Manual"}`}
+                            </span>
                             <time dateTime={run.requested_at.toISOString()}>{dateFormat.format(run.requested_at)} UTC</time>
                           </div>
                           <p className={cn(run.status === "failed" && "text-destructive")}>{runOutcome(run)}</p>
@@ -282,9 +307,8 @@ export default async function Home({ searchParams }: PageProps<"/">) {
                   )}
                 </div>
               </section>
-              {(activeRun || awaitingReassessment) && (
-                <RefreshRuns durationMs={activeRun ? undefined : 20_000} />
-              )}
+              <RefreshRuns active={Boolean(activeId)} awaitingReassessment={awaitingReassessment}
+                cooldownUntil={cooldownUntil?.getTime()} />
             </CardContent>
           </Card>
         </aside>

@@ -2,7 +2,8 @@ import { decodeHTML } from "entities";
 import { RetryableError } from "workflow";
 import sanitizeHtml from "sanitize-html";
 import { z } from "zod";
-import { employerListingUrl, type SourceOutcome, type SourcePosting } from "./posting";
+import { employerListingUrl, type SourcePosting } from "./posting";
+import { fetchSource, sourceJson } from "./source-fetch";
 
 const hiringAccount = "whoishiring";
 const itemId = z.number().int().positive();
@@ -31,59 +32,51 @@ async function read<T>(path: string, schema: z.ZodType<T>) {
   const localOrigin = process.env.NODE_ENV === "development" && !process.env.VERCEL
     ? process.env.HACKER_NEWS_API_ORIGIN
     : undefined;
-  const response = await fetch(`${localOrigin ?? "https://hacker-news.firebaseio.com"}/v0/${path}.json`, {
-    cache: "no-store",
-    signal: AbortSignal.timeout(15_000),
-  });
-  if (!response.ok) {
-    const message = `Hacker News returned HTTP ${response.status}.`;
-    if (response.status === 429 || response.status >= 500) {
-      const raw = response.headers.get("Retry-After");
-      const retryAt = raw && /^\d+$/.test(raw) ? Date.now() + Number(raw) * 1_000 : Date.parse(raw ?? "");
-      throw new RetryableError(message, {
-        retryAfter: Number.isFinite(retryAt) && retryAt > Date.now() ? new Date(retryAt) : "5s",
-      });
-    }
-    throw new InvalidResponse(message);
-  }
+  const response = await fetchSource(`${localOrigin ?? "https://hacker-news.firebaseio.com"}/v0/${path}.json`, "Hacker News");
+  if (!response.ok) throw new InvalidResponse(`Hacker News returned HTTP ${response.status}.`);
 
-  const parsed = schema.safeParse(await response.json().catch(() => undefined));
+  const parsed = schema.safeParse(await sourceJson(response, "Hacker News"));
   if (!parsed.success) throw new InvalidResponse("Hacker News returned an invalid response.");
   return parsed.data;
 }
 
-export async function fetchHackerNews(): Promise<SourceOutcome> {
-  const checkedAt = new Date().toISOString();
+export async function findHiringThread() {
   try {
     const { submitted } = await read(`user/${hiringAccount}`, z.object({ submitted: z.array(itemId) }));
-    let thread: z.infer<typeof item> = null;
     // Hacker News IDs increase as items are published. Skip adjacent monthly threads for job seekers and freelancers.
     for (const id of submitted.toSorted((a, b) => b - a).slice(0, 12)) {
       const story = await read(`item/${id}`, item);
       if (story?.id === id && story.type === "story" && story.by === hiringAccount && !story.dead && !story.deleted
           && hiringThread.test(story.title ?? "")) {
-        thread = story;
-        break;
+        return { threadId: id, ids: [...new Set(story.kids ?? [])] } as const;
       }
     }
-    if (!thread) return { checkedAt, failure: "Could not find the latest Hacker News hiring thread." };
-
-    const postings: SourcePosting[] = [];
-    const ids = [...new Set(thread.kids ?? [])];
-    for (let offset = 0; offset < ids.length; offset += 16) {
-      const batch = ids.slice(offset, offset + 16);
-      const comments = await Promise.all(batch.map((id) => read(`item/${id}`, item)));
-      for (const [index, comment] of comments.entries()) {
-        if (comment?.id !== batch[index] || comment.type !== "comment" || comment.parent !== thread.id
-            || comment.dead || comment.deleted || !comment.text) continue;
-        postings.push(...extractRoles(comment.id, comment.text));
-      }
-    }
-    return { checkedAt, postings };
+    return { failure: "Could not find the latest Hacker News hiring thread." } as const;
   } catch (error) {
-    if (error instanceof InvalidResponse) return { checkedAt, failure: error.message };
+    if (error instanceof InvalidResponse) return { failure: error.message } as const;
     throw error;
   }
+}
+
+export async function fetchHiringComments(threadId: number, ids: number[]) {
+  // Wait for the entire batch and respect the longest retry delay it returned.
+  const results = await Promise.allSettled(ids.map((id) => read(`item/${id}`, item)));
+  const postings: SourcePosting[] = [];
+  let retry: RetryableError | undefined;
+  for (const [index, result] of results.entries()) {
+    if (result.status === "rejected") {
+      if (result.reason instanceof InvalidResponse) return { failure: result.reason.message } as const;
+      if (!RetryableError.is(result.reason)) throw result.reason;
+      if (!retry || result.reason.retryAfter > retry.retryAfter) retry = result.reason;
+      continue;
+    }
+    const comment = result.value;
+    if (comment?.id !== ids[index] || comment.type !== "comment" || comment.parent !== threadId
+        || comment.dead || comment.deleted || !comment.text) continue;
+    postings.push(...extractRoles(comment.id, comment.text));
+  }
+  if (retry) throw retry;
+  return { postings } as const;
 }
 
 function plain(html: string) {

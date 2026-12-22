@@ -2,6 +2,7 @@ import { decodeHTML } from "entities";
 import sanitizeHtml from "sanitize-html";
 import { z } from "zod";
 import type { SourceOutcome, SourcePosting } from "./posting";
+import { fetchSource, sourceJson } from "./source-fetch";
 
 const httpUrl = z.url({ protocol: /^https?$/, normalize: true });
 const boardToken = z.string().trim().regex(/^[a-z0-9][a-z0-9_-]*$/i);
@@ -31,16 +32,9 @@ export function configuredBoard() {
 export type GreenhouseBoard = NonNullable<ReturnType<typeof configuredBoard>>;
 
 async function readGreenhouse<T>(url: string, schema: z.ZodType<T>) {
-  const response = await fetch(url, { cache: "no-store", signal: AbortSignal.timeout(15_000) });
-  if (!response.ok) {
-    if (response.status === 429 || response.status >= 500) {
-      throw new Error(`Greenhouse returned HTTP ${response.status}.`);
-    }
-
-    return { failure: `Greenhouse returned HTTP ${response.status}.` } as const;
-  }
-
-  const parsed = schema.safeParse(await response.json().catch(() => null));
+  const response = await fetchSource(url, "Greenhouse");
+  if (!response.ok) return { failure: `Greenhouse returned HTTP ${response.status}.` } as const;
+  const parsed = schema.safeParse(await sourceJson(response, "Greenhouse"));
   return parsed.success
     ? { data: parsed.data } as const
     : { failure: "Greenhouse returned an invalid response." } as const;

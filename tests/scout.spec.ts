@@ -1,12 +1,31 @@
-import { expect, test } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
 import { Client } from "pg";
+
+const scoutButton = (page: Page) => page.getByRole("button", { name: "Scout now" });
+
+async function expireCooldown(page: Page) {
+  await expect(page.getByText("Scouting is in progress.")).toBeHidden({ timeout: 30_000 });
+  const db = new Client({ connectionString: process.env.TEST_DATABASE_URL });
+  await db.connect();
+  try {
+    await db.query(`UPDATE scouting_executions SET requested_at = now() - interval '30 minutes'
+      WHERE finished_at IS NOT NULL AND schedule_execution_id IS NULL`);
+  } finally {
+    await db.end();
+  }
+  await page.reload();
+  await expect(scoutButton(page)).toBeEnabled();
+}
 
 test("review decisions follow an Opportunity through a Greenhouse refresh", async ({ page, context, request }) => {
   test.setTimeout(60_000);
   const drawer = page.getByRole("dialog");
   const reviewStatus = drawer.getByRole("status");
   const scoutButton = page.getByRole("button", { name: "Scout now" });
-  const scout = () => scoutButton.click();
+  const scout = async () => {
+    await expireCooldown(page);
+    await scoutButton.click();
+  };
   const greenhouseRuns = page.getByRole("region", { name: "Recent runs" }).getByRole("listitem").filter({ hasText: "Greenhouse" });
   const openOpportunity = (name: string) => page.getByRole("link", { name, exact: true }).click();
   const closeDrawer = async () => {
@@ -22,7 +41,8 @@ test("review decisions follow an Opportunity through a Greenhouse refresh", asyn
   await expect(page.getByText("No scouting runs yet.")).toBeVisible();
   await scout();
   await expect(greenhouseRuns.getByText("Succeeded · 3 postings")).toBeVisible({ timeout: 20_000 });
-  await expect(scoutButton).toBeEnabled();
+  await expect(scoutButton).toBeDisabled();
+  await expect(page.getByText("Scout now available at")).toBeVisible();
 
   await page.reload();
   await expect(page.getByText("Succeeded · 3 postings")).toBeVisible();
@@ -138,23 +158,25 @@ test("review decisions follow an Opportunity through a Greenhouse refresh", asyn
   await showView("Saved");
   await expect(page.getByRole("link", { name: "Senior Design Engineer", exact: true })).toBeVisible();
 
+  await expireCooldown(page);
   const otherTab = await context.newPage();
   await otherTab.goto("/?view=saved");
   await request.post("http://127.0.0.1:3147/stale");
-  await scout();
+  const previous = await greenhouseRuns.count();
   try {
+    await Promise.all([scoutButton.click(), otherTab.getByRole("button", { name: "Scout now" }).click()]);
     await expect.poll(async () => (await request.get("http://127.0.0.1:3147/held")).status()).toBe(200);
     await expect(greenhouseRuns.getByText("Scouting…", { exact: true })).toBeVisible();
-    await expect(page.getByRole("button", { name: "Scout now" })).toBeDisabled();
-    await request.post("http://127.0.0.1:3147/updated");
-    await otherTab.getByRole("button", { name: "Scout now" }).click();
-    await expect(otherTab.getByText("Succeeded · 3 postings")).toHaveCount(5, { timeout: 10_000 });
+    await expect(scoutButton).toBeDisabled();
+    await expect(otherTab.getByText("Scouting is in progress.")).toBeVisible();
+    await expect(greenhouseRuns).toHaveCount(previous + 1);
   } finally {
     await request.post("http://127.0.0.1:3147/release");
   }
   await page.bringToFront();
-  await expect(greenhouseRuns.getByText("Superseded by a newer source result")).toBeVisible({ timeout: 20_000 });
-  await expect(page.getByText("Open", { exact: true })).toHaveCount(2);
+  await expect(greenhouseRuns.first().getByText("Succeeded · 0 postings")).toBeVisible({ timeout: 20_000 });
+  await expect(page.getByText("Scout now available at")).toBeVisible();
+
 });
 
 // Runs after the review test in this file, so earlier postings already carry Review Decisions.
@@ -173,7 +195,8 @@ test("Search Preferences screen the inbox and preserve Review Decisions", async 
 
   await request.post("http://127.0.0.1:3147/screening");
   await page.goto("/?view=pending");
-  await page.getByRole("button", { name: "Scout now" }).click();
+  await expireCooldown(page);
+  await scoutButton(page).click();
   await expect(job("Senior Product Engineer")).toBeVisible({ timeout: 20_000 });
   await expect(job("Senior Platform Engineer")).toBeVisible();
   await expect(job("Junior Product Engineer")).toBeVisible();
@@ -261,6 +284,7 @@ test("matching ranks evidence-backed fits and reuses assessments until inputs ch
     .getByRole("link", { name, exact: true });
   const runs = page.getByRole("region", { name: "Recent runs" });
   const scout = async (count = 4) => {
+    await expireCooldown(page);
     const latest = runs.getByRole("listitem").filter({ hasText: "Greenhouse" }).first();
     const previous = await latest.count() ? await latest.locator("time").getAttribute("datetime") : null;
     await page.getByRole("button", { name: "Scout now" }).click();
@@ -382,6 +406,7 @@ test("scouts top-level hiring roles and keeps reviews when employer listings arr
   const greenhouse = recent.getByRole("listitem").filter({ hasText: "Greenhouse" }).first();
   const drawer = page.getByRole("dialog");
   const scout = async (state: string, outcome: string, employerOutcome: string) => {
+    await expireCooldown(page);
     expect((await request.post(`${source}/${state}`)).ok()).toBe(true);
     const previous = await hackerNews.count() ? await hackerNews.locator("time").getAttribute("datetime") : null;
     const button = page.getByRole("button", { name: "Scout now" });
@@ -389,7 +414,7 @@ test("scouts top-level hiring roles and keeps reviews when employer listings arr
     await expect(hackerNews.locator("time")).not.toHaveAttribute("datetime", previous ?? "");
     await expect(hackerNews.getByText(outcome, { exact: true })).toBeVisible({ timeout: 25_000 });
     await expect(greenhouse.getByText(employerOutcome, { exact: true })).toBeVisible({ timeout: 25_000 });
-    await expect(button).toBeEnabled({ timeout: 25_000 });
+    await expect(page.getByText("Scout now available at")).toBeVisible({ timeout: 25_000 });
   };
   const open = (title: string) => page.getByRole("link", { name: title, exact: true }).click();
   const close = async () => {
@@ -457,4 +482,65 @@ test("scouts top-level hiring roles and keeps reviews when employer listings arr
   await page.getByRole("navigation", { name: "Opportunity views" }).getByRole("link", { name: "Saved" }).click();
   await expect(page.getByRole("link", { name: "Principal Researcher", exact: true })).toBeVisible();
   await expect(page.getByRole("link", { name: "Staff Researcher", exact: true })).toHaveCount(0);
+});
+
+test("scheduled delivery can run during manual cooldown and retries only the failing source", async ({ page, context, request }) => {
+  test.setTimeout(60_000);
+  const fixture = "http://127.0.0.1:3147";
+  const runs = page.getByRole("region", { name: "Recent runs" });
+  const scheduled = runs.getByRole("listitem").filter({ hasText: "Scheduled" });
+  const attempts = async () => (await (await request.get(`${fixture}/scouting-attempts`)).json()) as {
+    greenhouseAttempts: number[];
+    hackerNewsFetches: number;
+  };
+
+  await page.goto("/?view=pending");
+  await expireCooldown(page);
+  const staleTab = await context.newPage();
+  await staleTab.goto("/?view=pending");
+  await request.post(`${fixture}/failure`);
+  await scoutButton(page).click();
+  await expect(page.getByText("Scout now available at")).toBeVisible({ timeout: 20_000 });
+  const manualCount = await runs.getByRole("listitem").filter({ hasText: "Manual" }).count();
+  await scoutButton(staleTab).click();
+  await expect(staleTab.getByText("Scout now available at")).toBeVisible();
+  await expect(staleTab.getByRole("region", { name: "Recent runs" }).getByRole("listitem")
+    .filter({ hasText: "Manual" })).toHaveCount(manualCount);
+  await staleTab.close();
+  await page.bringToFront();
+  const cooldown = page.getByText("Scout now available at").locator("time");
+  const originalCooldown = await cooldown.getAttribute("datetime");
+
+  await request.post(`${fixture}/scouting-rate-limit`);
+  const deliver = () => request.post("/api/scout/scheduled", {
+    headers: {
+      "ce-type": "com.vercel.queue.v2beta",
+      "ce-vqsqueuename": "daily-scouting",
+      "ce-vqsconsumergroup": "app_Sapi_Sscout_Sscheduled_Sroute_Dts",
+      "ce-vqsmessageid": "schedule-message",
+      "ce-vqsreceipthandle": "fixture-receipt",
+    },
+    data: { executionId: "scouting-fixture-day" },
+  });
+  expect((await deliver()).ok()).toBe(true);
+  await expect.poll(async () => (await attempts()).greenhouseAttempts.length).toBe(1);
+  await page.reload();
+  await expect(scheduled.filter({ hasText: "Hacker News" }).getByText("Succeeded · 0 postings")).toBeVisible();
+  await expect(scheduled.filter({ hasText: "Greenhouse" }).getByText("Scouting…")).toBeVisible();
+  await expect(scoutButton(page)).toBeDisabled();
+
+  await expect(scheduled.filter({ hasText: "Greenhouse" }).getByText("Succeeded · 3 postings")).toBeVisible({ timeout: 25_000 });
+  await expect(cooldown).toHaveAttribute("datetime", originalCooldown ?? "");
+  const result = await attempts();
+  expect(result.hackerNewsFetches).toBe(1);
+  expect(result.greenhouseAttempts).toHaveLength(3);
+  expect(result.greenhouseAttempts[1] - result.greenhouseAttempts[0]).toBeGreaterThanOrEqual(5_000);
+  expect(result.greenhouseAttempts[2] - result.greenhouseAttempts[1]).toBeGreaterThanOrEqual(2_000);
+  await expect(page.getByText("Greenhouse last successful fetch").locator("+ dd time")).toBeVisible();
+  await expect(page.getByText("Hacker News last successful fetch").locator("+ dd time")).toBeVisible();
+
+  expect((await deliver()).ok()).toBe(true);
+  await page.reload();
+  await expect(scheduled).toHaveCount(2);
+  expect(await attempts()).toEqual(result);
 });
