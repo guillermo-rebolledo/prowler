@@ -20,6 +20,10 @@ A **Search Preference** that rules out a job when the posting confirms a conflic
 
 A **Search Preference** that makes a job more or less attractive while leaving it eligible for review.
 
+**Screened Out**
+
+An **Opportunity** awaiting a **Review Decision** whose posting confirms a conflict with a **Required Criterion**. It stays available for inspection outside the **Review Inbox**.
+
 **Scouting Run**
 
 One scheduled or manually requested attempt to discover **Job Postings** from the configured sources and assess the resulting **Opportunities**.

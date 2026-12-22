@@ -19,6 +19,7 @@ export default function RootLayout({ children }: { children: ReactNode }) {
             <nav aria-label="Sections" className="flex flex-wrap items-center gap-x-5 gap-y-1 text-sm font-semibold text-muted-foreground">
               <Link className="py-1 underline-offset-4 hover:text-primary hover:underline" href="/">Opportunities</Link>
               <Link className="py-1 underline-offset-4 hover:text-primary hover:underline" href="/profile">Candidate Profile</Link>
+              <Link className="py-1 underline-offset-4 hover:text-primary hover:underline" href="/settings">Settings</Link>
             </nav>
           </div>
         </header>

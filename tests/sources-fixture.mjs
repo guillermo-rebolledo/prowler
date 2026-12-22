@@ -1,6 +1,6 @@
 import { createServer } from "node:http";
 
-const states = new Set(["updated", "failure", "incomplete", "closed", "reopened", "stale"]);
+const states = new Set(["updated", "failure", "incomplete", "closed", "reopened", "stale", "screening"]);
 let state = "initial";
 let heldBoardResponse;
 
@@ -11,6 +11,19 @@ const jobs = ["Product Engineer", "Design Engineer", "Platform Engineer"].map((t
   absolute_url: `https://job-boards.greenhouse.io/fixture/jobs/${401 + index}`,
   content: "&lt;p&gt;Build accessible tools for designers.&lt;/p&gt;",
   updated_at: "2026-01-07T10:00:00Z",
+}));
+
+const screeningJobs = [
+  { title: "Senior Product Engineer", location: "Remote", content: "<p>This is a US-only remote role.</p>" },
+  { title: "Senior Platform Engineer", location: "Remote", content: "<p>Work remotely on our data platform.</p>" },
+  { title: "Junior Product Engineer", location: "Remote - Mexico", content: "<p>Salary range: $60,000 - $80,000 USD per year.</p>" },
+].map(({ title, location, content }, index) => ({
+  ...jobs[0],
+  id: 501 + index,
+  title,
+  location: { name: location },
+  absolute_url: `https://job-boards.greenhouse.io/fixture/jobs/${501 + index}`,
+  content,
 }));
 
 const repositories = [
@@ -70,7 +83,7 @@ createServer((request, response) => {
       return;
     }
 
-    const listings = ["closed", "incomplete", "stale"].includes(state) ? [] : jobs.map((job) => (
+    const listings = ["closed", "incomplete", "stale"].includes(state) ? [] : state === "screening" ? screeningJobs : jobs.map((job) => (
       state === "initial" ? job : {
         ...job,
         title: `Senior ${job.title}`,

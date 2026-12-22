@@ -6,8 +6,10 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Empty, EmptyDescription } from "@/components/ui/empty";
 import { cn } from "@/lib/utils";
-import { getOpportunity, listOpportunities, listRuns, type ReviewDecision, type ScoutingRun } from "../lib/db";
+import { getOpportunity, getPreferences, listOpportunities, listRuns, type ReviewDecision, type ScoutingRun } from "../lib/db";
 import { configuredBoard } from "../lib/greenhouse";
+import { criterionLabels } from "../lib/preferences";
+import { isScreenedOut, screen, type CriterionResult } from "../lib/screening";
 import { review, scoutNow } from "./actions";
 import { Dashboard } from "./dashboard";
 import { Drawer } from "./drawer";
@@ -22,9 +24,10 @@ const dateFormat = new Intl.DateTimeFormat("en", {
 });
 
 const views = [
-  { value: null, label: "Awaiting assessment", href: "/", empty: "No opportunities awaiting assessment." },
-  { value: "saved", label: "Saved", href: "/?view=saved", empty: "No saved opportunities yet." },
-  { value: "later", label: "Later Queue", href: "/?view=later", empty: "No opportunities to review later." },
+  { value: null, decision: null, label: "Awaiting assessment", href: "/", empty: "No opportunities awaiting assessment." },
+  { value: "saved", decision: "saved", label: "Saved", href: "/?view=saved", empty: "No saved opportunities yet." },
+  { value: "later", decision: "later", label: "Later Queue", href: "/?view=later", empty: "No opportunities to review later." },
+  { value: "screened", decision: null, label: "Screened out", href: "/?view=screened", empty: "No opportunities conflict with your required criteria." },
 ] as const;
 
 const reviewDecisions = {
@@ -39,6 +42,12 @@ const availabilityBadges = {
   needs_verification: { label: "Needs verification", variant: "outline" },
 } as const;
 
+const verdictBadges = {
+  match: { label: "Match", variant: "secondary" },
+  conflict: { label: "Conflict", variant: "destructive" },
+  unresolved: { label: "Unresolved", variant: "outline" },
+} as const;
+
 const activeViewLinkId = "active-opportunity-view";
 
 function opportunityLinkId(id: string) {
@@ -48,6 +57,38 @@ function opportunityLinkId(id: string) {
 function AvailabilityBadge({ availability }: { availability: keyof typeof availabilityBadges }) {
   const { label, variant } = availabilityBadges[availability];
   return <Badge variant={variant}>{label}</Badge>;
+}
+
+function AssessmentBadge({ screenedOut }: { screenedOut: boolean }) {
+  return screenedOut
+    ? <Badge variant="destructive">Screened out</Badge>
+    : <Badge variant="secondary">Assessment pending</Badge>;
+}
+
+function CriteriaEvidence({ results }: { results: CriterionResult[] }) {
+  if (results.length === 0) return null;
+
+  return (
+    <section className="mt-6 border-t pt-4" aria-labelledby="criteria-title">
+      <h3 id="criteria-title" className="text-base font-semibold">Search Preferences</h3>
+      <ul role="list" className="mt-2 divide-y">
+        {results.map(({ criterion, importance, verdict, evidence }) => (
+          <li key={criterion} className="flex flex-col gap-1 py-3">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="font-medium">{criterionLabels[criterion]}</span>
+              <span className="text-sm text-muted-foreground">{importance === "required" ? "Required" : "Preferred"}</span>
+              <Badge variant={verdictBadges[verdict].variant}>{verdictBadges[verdict].label}</Badge>
+            </div>
+            {evidence.length === 0
+              ? <p className="text-sm text-muted-foreground">The posting has no clear evidence.</p>
+              : evidence.map((quote) => (
+                <blockquote key={quote} className="border-s-2 ps-3 text-sm text-muted-foreground wrap-anywhere">{quote}</blockquote>
+              ))}
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
 }
 
 function runOutcome(run: ScoutingRun) {
@@ -74,10 +115,17 @@ export default async function Home({ searchParams }: PageProps<"/">) {
 
   // A terminal run must be followed by reads that can see its committed posting changes.
   const runs = await listRuns();
-  const [opportunities, detail] = await Promise.all([
-    listOpportunities(activeView.value),
+  const [listed, detail, preferences] = await Promise.all([
+    listOpportunities(activeView.decision),
     selected.success ? getOpportunity(selected.data) : undefined,
+    getPreferences(),
   ]);
+  // Screening on read keeps unreviewed Opportunities current as postings and preferences change.
+  // ponytail: rereads every unreviewed description per render. Store results if boards grow to thousands of postings.
+  const opportunities = activeView.decision === null
+    ? listed.filter((item) => isScreenedOut(screen(item, preferences)) === (activeView.value === "screened"))
+    : listed;
+  const criteriaResults = detail ? screen(detail, preferences) : [];
 
   const activeRun = runs.some((run) => run.status === "queued" || run.status === "running");
 
@@ -121,8 +169,8 @@ export default async function Home({ searchParams }: PageProps<"/">) {
                     </Link>
                   </h2>
                   <div className="flex flex-wrap gap-1.5">
-                    {activeView.value === null && <Badge variant="secondary">Assessment pending</Badge>}
-                    {(activeView.value !== null || item.availability !== "open") && (
+                    {activeView.decision === null && <AssessmentBadge screenedOut={activeView.value === "screened"} />}
+                    {(activeView.decision !== null || item.availability !== "open") && (
                       <AvailabilityBadge availability={item.availability} />
                     )}
                   </div>
@@ -181,7 +229,7 @@ export default async function Home({ searchParams }: PageProps<"/">) {
           subtitle={detail.location ? `${detail.company_name} · ${detail.location}` : detail.company_name}
         >
           <div className="flex flex-wrap gap-1.5">
-            <Badge variant="secondary">Assessment pending</Badge>
+            <AssessmentBadge screenedOut={detail.decision === null && isScreenedOut(criteriaResults)} />
             <AvailabilityBadge availability={detail.availability} />
           </div>
           <div className="my-5 flex flex-wrap gap-x-5 gap-y-2 text-primary underline underline-offset-4">
@@ -206,6 +254,7 @@ export default async function Home({ searchParams }: PageProps<"/">) {
               </Button>
             ))}
           </form>
+          <CriteriaEvidence results={criteriaResults} />
           <section className="mt-6 border-t pt-4" aria-labelledby="description-title">
             <h3 id="description-title" className="text-base font-semibold">Job description</h3>
             {detail.description_html

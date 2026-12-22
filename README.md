@@ -8,6 +8,8 @@ Prowler is a private, single-user app for scouting tech jobs. **Scout now** star
 
 GitHub repository lookups are unauthenticated, so GitHub rate-limits them by IP.
 
+**Settings** holds your Search Preferences for role, seniority, compensation, location, and work arrangement. Mark each one Required or Preferred. When a posting explicitly conflicts with a Required Criterion, the Opportunity moves from the inbox to **Screened out**. Preferred mismatches stay in the inbox. The drawer lists each criterion as Match, Conflict, or Unresolved with the wording it relied on. Prowler reads English phrases and country or US state names, so a location such as "London" stays unresolved. Changing preferences updates unreviewed Opportunities and keeps your Review Decisions.
+
 The next complete Greenhouse job list confirms whether a posting is open or closed. If a fetch fails, previously open postings show **Needs verification**. Saved and deferred Opportunities remain accessible as their availability changes.
 
 ## Local development
