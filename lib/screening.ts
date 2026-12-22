@@ -54,8 +54,12 @@ function judge(mentions: Mention[], accepted: ReadonlySet<string>): Verdict {
   return mentions.length > 0 && mentions.every((mention) => mention?.isDisjointFrom(accepted)) ? "conflict" : "unresolved";
 }
 
+export function postingText(html: string) {
+  return decodeHTML(html.replace(/<(?:br|\/(?:p|div|li|h\d|tr|td|th|blockquote))\b[^>]*>/gi, "\n").replace(/<[^>]*>/g, ""));
+}
+
 function readSentences(html: string) {
-  return decodeHTML(html.replace(/<(?:br|\/(?:p|div|li|h\d|tr|td|th|blockquote))\b[^>]*>/gi, "\n").replace(/<[^>]*>/g, ""))
+  return postingText(html)
     .split(/\n|(?<=[.!?])(?<!\bU\.S\.|\bU\.K\.|\bU\.S\.A\.)\s+/)
     .map((sentence) => sentence.replace(/\s+/g, " ").trim())
     .filter(Boolean);

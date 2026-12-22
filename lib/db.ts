@@ -1,4 +1,5 @@
 import { Pool, type PoolClient } from "pg";
+import type { FitAssessment, MatchingContext } from "./fit";
 import type { GreenhouseOutcome, GreenhousePosting } from "./greenhouse";
 import { searchPreferences, type SearchPreferences } from "./preferences";
 import type { ProfileFactInput, ProfileSource } from "./profile";
@@ -23,6 +24,7 @@ export type ScoutingRun = {
   posting_count: number | null;
   failure: string | null;
   requested_at: Date;
+  assessment_pending: boolean;
 };
 
 export type ReviewDecision = "saved" | "dismissed" | "later";
@@ -36,9 +38,6 @@ export type Opportunity = {
   description_html: string;
   availability: PostingAvailability;
   decision: ReviewDecision | null;
-};
-
-export type OpportunityDetail = Opportunity & {
   company_website: string | null;
   source_url: string;
 };
@@ -103,10 +102,11 @@ export async function approveProfile() {
 }
 
 export async function removeProfileFacts(ids: string[]) {
-  await database().query(
-    `DELETE FROM candidate_profile_facts WHERE job_seeker_id = $1 AND id = ANY($2::uuid[])`,
+  const result = await database().query<{ status: ProfileFactStatus }>(
+    `DELETE FROM candidate_profile_facts WHERE job_seeker_id = $1 AND id = ANY($2::uuid[]) RETURNING status`,
     [jobSeekerId, ids],
   );
+  return result.rows.some(({ status }) => status === "approved");
 }
 
 export async function getPreferences() {
@@ -118,30 +118,37 @@ export async function getPreferences() {
 }
 
 export async function savePreferences(preferences: SearchPreferences) {
-  await database().query(
+  const result = await database().query(
     `INSERT INTO search_preferences (job_seeker_id, criteria) VALUES ($1, $2)
-     ON CONFLICT (job_seeker_id) DO UPDATE SET criteria = excluded.criteria, updated_at = now()`,
+     ON CONFLICT (job_seeker_id) DO UPDATE SET criteria = excluded.criteria, updated_at = now()
+     WHERE search_preferences.criteria IS DISTINCT FROM excluded.criteria`,
     [jobSeekerId, JSON.stringify(preferences)],
   );
+  return result.rowCount === 1;
 }
 
 export async function listRuns() {
   const result = await database().query<ScoutingRun>(
-    `SELECT id, board_token, status, posting_count, failure, requested_at
+    `SELECT id, board_token, status, posting_count, failure, requested_at, assessment_pending
      FROM scouting_runs ORDER BY requested_at DESC, id DESC LIMIT 10`,
   );
 
   return result.rows;
 }
 
+// Prefer the employer listing when multiple sources describe the same Opportunity.
+const primaryPosting = `JOIN LATERAL (
+  SELECT * FROM job_postings WHERE opportunity_id = o.id
+  ORDER BY (source = 'greenhouse') DESC, first_seen_at, id LIMIT 1
+) p ON true`;
+
+const opportunityColumns = `o.id, p.title, p.location, p.company_name, p.company_website,
+  p.description_html, p.source_url, p.availability, r.decision`;
+
 export async function listOpportunities(decision: "saved" | "later" | null) {
   const result = await database().query<Opportunity>(
-    `SELECT o.id, p.title, p.location, p.company_name, p.description_html, p.availability, r.decision
-     FROM opportunities o
-     JOIN LATERAL (
-       SELECT title, location, company_name, description_html, availability, first_seen_at
-       FROM job_postings WHERE opportunity_id = o.id ORDER BY first_seen_at, id LIMIT 1
-     ) p ON true
+    `SELECT ${opportunityColumns} FROM opportunities o
+     ${primaryPosting}
      LEFT JOIN review_decisions r ON r.opportunity_id = o.id AND r.job_seeker_id = $1
      WHERE r.decision IS NOT DISTINCT FROM $2::text
      ORDER BY p.first_seen_at DESC, p.title, o.id`,
@@ -152,17 +159,107 @@ export async function listOpportunities(decision: "saved" | "later" | null) {
 }
 
 export async function getOpportunity(id: string) {
-  const result = await database().query<OpportunityDetail>(
-    `SELECT o.id, p.title, p.location, p.company_name, p.company_website, p.description_html,
-            p.source_url, p.availability, r.decision
-     FROM opportunities o
-     JOIN job_postings p ON p.opportunity_id = o.id
+  const result = await database().query<Opportunity>(
+    `SELECT ${opportunityColumns} FROM opportunities o
+     ${primaryPosting}
      LEFT JOIN review_decisions r ON r.opportunity_id = o.id AND r.job_seeker_id = $1
-     WHERE o.id = $2 ORDER BY p.first_seen_at, p.id LIMIT 1`,
+     WHERE o.id = $2`,
     [jobSeekerId, id],
   );
 
   return result.rows[0];
+}
+
+export async function listMatchableOpportunityIds() {
+  const result = await database().query<{ id: string }>(
+    `SELECT o.id FROM opportunities o
+     ${primaryPosting} WHERE p.availability <> 'closed'
+     ORDER BY p.first_seen_at DESC, p.title, o.id`,
+  );
+  return result.rows.map(({ id }) => id);
+}
+
+export async function getMatchingContext(): Promise<MatchingContext> {
+  const { rows: [row] } = await database().query<{ preferences: unknown; approved_facts: string[] }>(
+    `SELECT (SELECT criteria FROM search_preferences WHERE job_seeker_id = $1) AS preferences,
+        ARRAY(SELECT fact FROM candidate_profile_facts
+              WHERE job_seeker_id = $1 AND status = 'approved') AS approved_facts`,
+    [jobSeekerId],
+  );
+  return { preferences: searchPreferences.parse(row.preferences ?? {}), approvedFacts: row.approved_facts };
+}
+
+export async function getFitAssessments(keys: { id: string; key: string }[]) {
+  if (keys.length === 0) return new Map<string, FitAssessment>();
+
+  const result = await database().query<{ id: string; assessment: FitAssessment }>(
+    `SELECT fit.opportunity_id AS id, fit.assessment FROM fit_assessments fit
+     JOIN jsonb_to_recordset($1::jsonb) AS input(id uuid, key text)
+       ON (fit.opportunity_id, fit.input_key) = (input.id, input.key)`,
+    [JSON.stringify(keys)],
+  );
+  return new Map(result.rows.map(({ id, assessment }) => [id, assessment]));
+}
+
+export async function reserveMatchingCall(id: string, key: string, tokens: number, cost: number) {
+  const client = await database().connect();
+  try {
+    await client.query("BEGIN");
+    await client.query("SELECT pg_advisory_xact_lock(hashtext('prowler:matching'))");
+    const { rows: [state] } = await client.query<{ exists: boolean; paused: boolean }>(
+      `SELECT EXISTS (SELECT 1 FROM fit_assessments WHERE opportunity_id = $1 AND input_key = $2)
+          OR EXISTS (
+            SELECT 1 FROM matching_calls WHERE opportunity_id = $1 AND input_key = $2
+              AND finished_at IS NULL AND reserved_at >= now() - interval '2 minutes'
+          ) AS exists,
+          (count(*) FILTER (WHERE reserved_at >= date_trunc('day', now(), 'UTC'))) >= 100
+          OR coalesce(sum(tokens) FILTER (WHERE reserved_at >= date_trunc('day', now(), 'UTC')), 0) + $3 > 200000
+          OR coalesce(sum(estimated_microusd) FILTER (WHERE reserved_at >= date_trunc('month', now(), 'UTC')), 0) + $4 > 5000000
+          OR coalesce(bool_or(retry_after > now()), false) AS paused
+       FROM matching_calls WHERE reserved_at >= date_trunc('month', now(), 'UTC') OR retry_after > now()`,
+      [id, key, tokens, cost],
+    );
+    let reservation = null;
+    if (!state.exists && !state.paused) {
+      const result = await client.query<{ id: string }>(
+        `INSERT INTO matching_calls (opportunity_id, input_key, tokens, estimated_microusd)
+         VALUES ($1, $2, $3, $4) RETURNING id`,
+        [id, key, tokens, cost],
+      );
+      reservation = result.rows[0].id;
+    }
+    await client.query("COMMIT");
+    if (state.exists) return { status: "skip" } as const;
+    return reservation ? { status: "reserved", id: reservation } as const : { status: "paused" } as const;
+  } catch (error) {
+    await client.query("ROLLBACK");
+    throw error;
+  } finally {
+    client.release();
+  }
+}
+
+export async function finishMatchingCall(id: string, result: {
+  tokens?: number;
+  cost?: number;
+  retryAfter?: Date;
+  assessment?: FitAssessment;
+}) {
+  await database().query(
+    `WITH finished AS (
+       UPDATE matching_calls SET finished_at = now(), tokens = coalesce($2, tokens),
+           estimated_microusd = coalesce($3, estimated_microusd), retry_after = $4
+       WHERE id = $1 AND finished_at IS NULL RETURNING opportunity_id, input_key
+     )
+     INSERT INTO fit_assessments (opportunity_id, input_key, assessment)
+     SELECT opportunity_id, input_key, $5::jsonb FROM finished WHERE $5::jsonb IS NOT NULL
+     ON CONFLICT DO NOTHING`,
+    [id, result.tokens ?? null, result.cost ?? null, result.retryAfter ?? null, result.assessment ?? null],
+  );
+}
+
+export async function markAssessmentFinished(id: string) {
+  await database().query("UPDATE scouting_runs SET assessment_pending = false WHERE id = $1", [id]);
 }
 
 export async function reviewOpportunity(id: string, decision: ReviewDecision) {
@@ -200,7 +297,7 @@ export async function beginRun(id: string, boardToken: string, workflowRunId: st
   return result.rowCount === 1;
 }
 
-export async function finishGreenhouseRun(id: string, boardToken: string, outcome: GreenhouseOutcome) {
+export async function finishGreenhouseRun(id: string, boardToken: string, outcome: GreenhouseOutcome, match = false) {
   const client = await database().connect();
   try {
     await client.query("BEGIN");
@@ -220,6 +317,7 @@ export async function finishGreenhouseRun(id: string, boardToken: string, outcom
     );
 
     const current = run.rows[0];
+    let assessmentPending = false;
     if (current) {
       const postings = "postings" in outcome ? outcome.postings : null;
       const failure = "failure" in outcome ? outcome.failure : null;
@@ -243,14 +341,23 @@ export async function finishGreenhouseRun(id: string, boardToken: string, outcom
         }
       }
 
+      assessmentPending = Boolean(applied && postings && match);
       const status = current.superseded && current.status === "running" ? "superseded" : postings ? "succeeded" : "failed";
       await client.query(
         `UPDATE scouting_runs SET status = $2, posting_count = $3, failure = $4,
-            source_checked_at = $5, finished_at = now() WHERE id = $1`,
-        [id, status, postings?.length ?? null, failure, applied ? outcome.checkedAt : null],
+            source_checked_at = $5, finished_at = now(), assessment_pending = $6 WHERE id = $1`,
+        [id, status, postings?.length ?? null, failure, applied ? outcome.checkedAt : null, assessmentPending],
       );
     }
     await client.query("COMMIT");
+    // A retried step may have committed intake before the workflow acknowledged it.
+    if (!current) {
+      const existing = await client.query<{ assessment_pending: boolean }>(
+        "SELECT assessment_pending FROM scouting_runs WHERE id = $1", [id],
+      );
+      return existing.rows[0]?.assessment_pending ?? false;
+    }
+    return assessmentPending;
   } catch (error) {
     await client.query("ROLLBACK");
     throw error;

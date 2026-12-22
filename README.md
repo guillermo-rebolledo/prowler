@@ -8,7 +8,11 @@ Prowler is a private, single-user app for scouting tech jobs. **Scout now** star
 
 GitHub repository lookups are unauthenticated, so GitHub rate-limits them by IP.
 
-**Settings** holds your Search Preferences for role, seniority, compensation, location, and work arrangement. Mark each one Required or Preferred. When a posting explicitly conflicts with a Required Criterion, the Opportunity moves from the inbox to **Screened out**. Preferred mismatches stay in the inbox. The drawer lists each criterion as Match, Conflict, or Unresolved with the wording it relied on. Prowler reads English phrases and country or US state names, so a location such as "London" stays unresolved. Changing preferences updates unreviewed Opportunities and keeps your Review Decisions.
+**Settings** holds your Search Preferences for role, seniority, compensation, location, and work arrangement. Mark each one Required or Preferred. When a posting explicitly conflicts with a Required Criterion, the Opportunity moves to **Screened out** before a paid Fit Assessment. Preferred mismatches inform fit. The drawer lists each criterion as Match, Conflict, or Unresolved with the wording it relied on. Prowler reads English phrases and country or US state names, so a location such as "London" stays unresolved. Changing preferences updates unreviewed Opportunities and keeps your Review Decisions.
+
+**Review Inbox** shows strong fits first, with possible fits below. Inspect low fits in **Low fits** and unassessed postings in **Awaiting assessment**. The drawer shows fit reasons, posting quotes, relevant approved profile facts, and unresolved Search Preferences. Prowler sends selected approved fact text with contact details removed. Scouting runs and changes to matching inputs reassess open Opportunities and reuse current evaluations.
+
+Matching uses the OpenAI Responses API when `OPENAI_API_KEY` is configured. The app reserves estimated usage in PostgreSQL before each call and shares a **$5 monthly budget**, **100 daily calls**, and **200,000 daily tokens** across matching workflows. Limits use UTC. Intake continues when a budget or provider rate limit pauses matching. Later runs pick up pending Opportunities. [Model pricing](https://developers.openai.com/api/docs/models/gpt-6.1-terra)
 
 The next complete Greenhouse job list confirms whether a posting is open or closed. If a fetch fails, previously open postings show **Needs verification**. Saved and deferred Opportunities remain accessible as their availability changes.
 
@@ -24,7 +28,7 @@ npm run dev
 
 Open [localhost:3000](http://localhost:3000). The Workflow SDK runs workflows locally in development.
 
-Run the browser tests against a fresh, disposable PostgreSQL database. They start Next.js, the local workflow runtime, and a controlled Greenhouse and GitHub fixture on loopback.
+Run the browser tests against a fresh, disposable PostgreSQL database. They start Next.js, the local workflow runtime, and a controlled Greenhouse, GitHub, and OpenAI fixture on loopback.
 
 ```sh
 npx playwright install chromium
@@ -35,4 +39,4 @@ TEST_DATABASE_URL=postgres://localhost/prowler_test npm test
 
 Use a Vercel Pro project that only the job seeker can access. Enable **Vercel Authentication** with **All Deployments** protection before deploying. Check the production URL in a signed-out session to verify it asks for authentication. A shared Vercel project requires an app-level sign-in restricted to the job seeker before deployment. [Vercel Authentication](https://vercel.com/docs/deployment-protection/methods-to-protect-deployments/vercel-authentication)
 
-Connect a Neon Free database and set the production `DATABASE_URL`, `GREENHOUSE_BOARD_TOKEN`, and optional `GREENHOUSE_COMPANY_WEBSITE`. Run `npm run db:migrate` with the production database connection string before deploying. Give previews their own database if you enable them. The Next.js build generates the endpoints used by Vercel Workflows. [Workflow SDK for Next.js](https://workflow-sdk.dev/docs/getting-started/next)
+Connect a Neon Free database and set the production `DATABASE_URL`, `GREENHOUSE_BOARD_TOKEN`, and optional `GREENHOUSE_COMPANY_WEBSITE`. Set `OPENAI_API_KEY` to enable matching. Run `npm run db:migrate` with the production database connection string before deploying. Give previews their own database if you enable them. The Next.js build generates the endpoints used by Vercel Workflows. [Workflow SDK for Next.js](https://workflow-sdk.dev/docs/getting-started/next)
