@@ -10,6 +10,7 @@ test("review decisions follow an Opportunity through a Greenhouse refresh", asyn
   const closeDrawer = async () => {
     await page.keyboard.press("Escape");
     await expect(drawer).toBeHidden();
+    await expect(page).not.toHaveURL(/[?&]opportunity=/);
   };
   const showView = (name: string) => page.getByRole("navigation", { name: "Opportunity views" })
     .getByRole("link", { name, exact: true }).click();
