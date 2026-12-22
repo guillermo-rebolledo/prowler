@@ -1,5 +1,6 @@
 import { Pool, type PoolClient } from "pg";
 import type { GreenhouseOutcome, GreenhousePosting } from "./greenhouse";
+import type { ProfileFactInput, ProfileSource } from "./profile";
 
 const jobSeekerId = "owner";
 let pool: Pool | undefined;
@@ -40,6 +41,68 @@ export type OpportunityDetail = Opportunity & {
   company_website: string | null;
   source_url: string;
 };
+
+export type ProfileFactStatus = "draft" | "approved";
+
+export type ProfileFact = ProfileFactInput & {
+  id: string;
+  source: ProfileSource;
+  status: ProfileFactStatus;
+};
+
+export async function listProfileFacts() {
+  const result = await database().query<ProfileFact>(
+    `SELECT id, source, source_reference, excerpt, fact, status
+     FROM candidate_profile_facts
+     WHERE job_seeker_id = $1
+     ORDER BY source, imported_at, fact`,
+    [jobSeekerId],
+  );
+
+  return result.rows;
+}
+
+/** Imported facts start as drafts, so nothing reaches matching before the job seeker approves it. */
+export async function importProfileFacts(facts: ProfileFactInput[]) {
+  if (facts.length === 0) return 0;
+
+  const result = await database().query(
+    `INSERT INTO candidate_profile_facts (job_seeker_id, source, source_reference, excerpt, fact)
+     SELECT $1, input.source, input.source_reference, input.excerpt, input.fact
+     FROM jsonb_to_recordset($2::jsonb)
+       AS input(source text, source_reference text, excerpt text, fact text)
+     ON CONFLICT (job_seeker_id, source, excerpt) DO NOTHING`,
+    [jobSeekerId, JSON.stringify(facts)],
+  );
+
+  return result.rowCount ?? 0;
+}
+
+/** Editing returns a fact to draft, so matching only ever reads text the job seeker approved. */
+export async function editProfileFact(id: string, fact: string) {
+  await database().query(
+    `UPDATE candidate_profile_facts SET fact = $3, status = 'draft', approved_at = NULL
+     WHERE job_seeker_id = $1 AND id = $2 AND fact <> $3`,
+    [jobSeekerId, id, fact],
+  );
+}
+
+export async function approveProfile() {
+  const result = await database().query(
+    `UPDATE candidate_profile_facts SET status = 'approved', approved_at = now()
+     WHERE job_seeker_id = $1 AND status = 'draft'`,
+    [jobSeekerId],
+  );
+
+  return result.rowCount ?? 0;
+}
+
+export async function removeProfileFact(id: string) {
+  await database().query(
+    `DELETE FROM candidate_profile_facts WHERE job_seeker_id = $1 AND id = $2`,
+    [jobSeekerId, id],
+  );
+}
 
 export async function listRuns() {
   const result = await database().query<ScoutingRun>(

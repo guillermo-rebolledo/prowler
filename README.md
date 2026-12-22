@@ -4,6 +4,10 @@
 
 Prowler is a private, single-user app for scouting tech jobs. **Scout now** starts a durable workflow that fetches a configured Greenhouse board. Open an Opportunity to read the job description and visit the original listing. **Save** keeps it in Saved, **Review later** moves it to the Later Queue, and **Dismiss** removes it from the inbox.
 
+**Candidate Profile** imports your background from a résumé (plain text or Markdown), the CSV files of a LinkedIn data export (`Positions.csv` and `Skills.csv`), and the public GitHub repositories you select. Every import lands as draft facts with the excerpt and source reference behind them. Edit or remove facts, then **Approve profile**: only approved facts are eligible for matching, and editing an approved fact returns it to draft. Prowler stores the facts and their excerpts, never the files you import — the uploads are read in the import request and discarded.
+
+GitHub repository lookups are unauthenticated, so GitHub rate-limits them by IP.
+
 The next complete Greenhouse job list confirms whether a posting is open or closed. If a fetch fails, previously open postings show **Needs verification**. Saved and deferred Opportunities remain accessible as their availability changes.
 
 ## Local development
@@ -18,7 +22,7 @@ npm run dev
 
 Open [localhost:3000](http://localhost:3000). The Workflow SDK runs workflows locally in development.
 
-Run the browser test against a fresh, disposable PostgreSQL database. The test starts Next.js, the local workflow runtime, and a controlled Greenhouse fixture on loopback.
+Run the browser tests against a fresh, disposable PostgreSQL database. They start Next.js, the local workflow runtime, and a controlled Greenhouse and GitHub fixture on loopback.
 
 ```sh
 npx playwright install chromium
