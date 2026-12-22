@@ -65,10 +65,6 @@ export default async function Home({ searchParams }: PageProps<"/">) {
 
   return (
     <>
-      <header className="masthead">
-        <div className="wrap"><span className="wordmark">Prowler</span></div>
-      </header>
-
       <main className="wrap dashboard">
         <h1 className="page-title">Opportunities</h1>
         <p className="intro">Scout Greenhouse and review opportunities at your own pace.</p>

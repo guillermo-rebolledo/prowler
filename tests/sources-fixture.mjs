@@ -13,6 +13,19 @@ const jobs = ["Product Engineer", "Design Engineer", "Platform Engineer"].map((t
   updated_at: "2026-01-07T10:00:00Z",
 }));
 
+const repositories = [
+  {
+    name: "prowler",
+    html_url: "https://github.com/fixture-user/prowler",
+    description: "Private job scouting for one job seeker.",
+    language: "TypeScript",
+    fork: false,
+    private: false,
+  },
+  { name: "design-tokens", html_url: "https://github.com/fixture-user/design-tokens", description: null, language: "CSS", fork: false, private: false },
+  { name: "borrowed", html_url: "https://github.com/fixture-user/borrowed", description: "A fork.", language: "Go", fork: true, private: false },
+];
+
 createServer((request, response) => {
   response.setHeader("Content-Type", "application/json");
   const requestedState = request.url?.slice(1);
@@ -29,6 +42,16 @@ createServer((request, response) => {
   if (request.method === "POST" && states.has(requestedState)) {
     state = requestedState;
     response.end("{}");
+    return;
+  }
+
+  if (request.url?.startsWith("/users/")) {
+    const owner = request.url.slice("/users/".length).split("/")[0];
+    if (owner !== "fixture-user") {
+      response.writeHead(404).end(JSON.stringify({ message: "Not Found" }));
+      return;
+    }
+    response.end(JSON.stringify(repositories));
     return;
   }
 
