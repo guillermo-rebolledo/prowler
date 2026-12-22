@@ -112,7 +112,11 @@ createServer(async (request, response) => {
             postingQuote: evidence,
             profileFact: input.profile[0] ?? null,
           }],
-          facts: [{ criterion: "compensation", postingQuote: "Compensation is discussed during interviews." }],
+          facts: [{
+            criterion: "compensation",
+            fact: "Salary is discussed at the interview.",
+            postingQuote: "Compensation is discussed during interviews.",
+          }],
         }),
       }] }],
     }));

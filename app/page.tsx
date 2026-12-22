@@ -80,6 +80,9 @@ function FitEvidence({ assessment }: { assessment: FitAssessment }) {
   return (
     <section className="mt-6 border-t pt-4" aria-labelledby="fit-title">
       <h3 id="fit-title" className="text-base font-semibold">Fit Assessment</h3>
+      {assessment.reasons.every(({ profileFact }) => profileFact === null) && (
+        <p className="mt-2 text-sm text-muted-foreground">No relevant approved profile fact was available for this assessment.</p>
+      )}
       <ul role="list" className="mt-2 divide-y">
         {assessment.reasons.map(({ reason, postingQuote, profileFact }, index) => (
           <li key={index} className="flex flex-col gap-2 py-3 wrap-anywhere">
@@ -101,27 +104,32 @@ function FitEvidence({ assessment }: { assessment: FitAssessment }) {
   );
 }
 
-function CriteriaEvidence({ results }: { results: CriterionResult[] }) {
+function CriteriaEvidence({ results, facts }: { results: CriterionResult[]; facts: FitAssessment["facts"] }) {
   if (results.length === 0) return null;
 
   return (
     <section className="mt-6 border-t pt-4" aria-labelledby="criteria-title">
       <h3 id="criteria-title" className="text-base font-semibold">Search Preferences</h3>
       <ul role="list" className="mt-2 divide-y">
-        {results.map(({ criterion, importance, verdict, evidence }) => (
-          <li key={criterion} className="flex flex-col gap-1 py-3">
-            <div className="flex flex-wrap items-center gap-2">
-              <span className="font-medium">{criterionLabels[criterion]}</span>
-              <span className="text-sm text-muted-foreground">{importance === "required" ? "Required" : "Preferred"}</span>
-              <Badge variant={verdictBadges[verdict].variant}>{verdictBadges[verdict].label}</Badge>
-            </div>
-            {evidence.length === 0
-              ? <p className="text-sm text-muted-foreground">The posting has no clear evidence.</p>
-              : evidence.map((quote) => (
-                <blockquote key={quote} className="border-s-2 ps-3 text-sm text-muted-foreground wrap-anywhere">{quote}</blockquote>
-              ))}
-          </li>
-        ))}
+        {results.map(({ criterion, importance, verdict, evidence }) => {
+          const extracted = facts.filter((fact) => fact.criterion === criterion);
+          const quotes = [...new Set([...evidence, ...extracted.map(({ postingQuote }) => postingQuote)])];
+          return (
+            <li key={criterion} className="flex flex-col gap-1 py-3">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="font-medium">{criterionLabels[criterion]}</span>
+                <span className="text-sm text-muted-foreground">{importance === "required" ? "Required" : "Preferred"}</span>
+                <Badge variant={verdictBadges[verdict].variant}>{verdictBadges[verdict].label}</Badge>
+              </div>
+              {extracted.map(({ fact }) => <p key={fact} className="text-sm wrap-anywhere">{fact}</p>)}
+              {quotes.length === 0
+                ? <p className="text-sm text-muted-foreground">The posting has no clear evidence.</p>
+                : quotes.map((quote) => (
+                  <blockquote key={quote} className="border-s-2 ps-3 text-sm text-muted-foreground wrap-anywhere">{quote}</blockquote>
+                ))}
+            </li>
+          );
+        })}
       </ul>
     </section>
   );
@@ -157,14 +165,19 @@ export default async function Home({ searchParams }: PageProps<"/">) {
     selected.success ? getOpportunity(selected.data) : undefined,
     getMatchingContext(),
   ]);
-  const inputs = new Map(listed.map((item) => [item.id, matchingInput(item, context)]));
-  if (detail) inputs.set(detail.id, matchingInput(detail, context));
-  const assessments = await getFitAssessments([...inputs].flatMap(([id, input]) => input ? [{ id, key: input.key }] : []));
+  const postings = new Map(listed.map((item) => [item.id, item]));
+  if (detail) postings.set(detail.id, detail);
+  const results = new Map([...postings].map(([id, item]) => [id, screen(item, context.preferences)]));
+  const assessmentKeys = [...postings].flatMap(([id, item]) => {
+    const input = matchingInput(item, context, results.get(id));
+    return input ? [{ id, key: input.key }] : [];
+  });
+  const assessments = await getFitAssessments(assessmentKeys);
 
   const opportunities = listed.filter((item) => {
     if (activeView.decision !== null) return true;
     if (item.availability === "closed") return false;
-    const screened = isScreenedOut(inputs.get(item.id)?.input.criteria ?? screen(item, context.preferences));
+    const screened = isScreenedOut(results.get(item.id) ?? []);
     if (activeView.value === "screened") return screened;
     if (screened) return false;
 
@@ -179,15 +192,11 @@ export default async function Home({ searchParams }: PageProps<"/">) {
   }
 
   const detailAssessment = detail && assessments.get(detail.id);
-  const criteriaResults = detail ? screen(detail, context.preferences).map((result) => {
-    const extracted = detailAssessment?.facts
-      .filter(({ criterion }) => criterion === result.criterion)
-      .map(({ postingQuote }) => postingQuote) ?? [];
-    return { ...result, evidence: [...new Set([...result.evidence, ...extracted])] };
-  }) : [];
+  const criteriaResults = detail ? results.get(detail.id) ?? [] : [];
 
-  const activeRun = runs.some((run) => run.status === "queued" || run.status === "running");
-  const assessing = runs.some((run) => run.assessment_pending);
+  const activeRun = runs.some((run) => run.assessment_pending || run.status === "queued" || run.status === "running");
+  const awaitingReassessment = Boolean(process.env.OPENAI_API_KEY) && assessmentKeys.some(({ id }) =>
+    postings.get(id)?.availability !== "closed" && !assessments.has(id));
 
   return (
     <>
@@ -273,7 +282,9 @@ export default async function Home({ searchParams }: PageProps<"/">) {
                   )}
                 </div>
               </section>
-              {(activeRun || assessing) && <RefreshRuns />}
+              {(activeRun || awaitingReassessment) && (
+                <RefreshRuns durationMs={activeRun ? undefined : 20_000} />
+              )}
             </CardContent>
           </Card>
         </aside>
@@ -289,7 +300,7 @@ export default async function Home({ searchParams }: PageProps<"/">) {
           subtitle={detail.location ? `${detail.company_name} · ${detail.location}` : detail.company_name}
         >
           <div className="flex flex-wrap gap-1.5">
-            <AssessmentBadge screenedOut={isScreenedOut(criteriaResults)} rating={detailAssessment?.rating} />
+            <AssessmentBadge screenedOut={detail.decision === null && isScreenedOut(criteriaResults)} rating={detailAssessment?.rating} />
             <AvailabilityBadge availability={detail.availability} />
           </div>
           <div className="my-5 flex flex-wrap gap-x-5 gap-y-2 text-primary underline underline-offset-4">
@@ -315,7 +326,7 @@ export default async function Home({ searchParams }: PageProps<"/">) {
             ))}
           </form>
           {detailAssessment && <FitEvidence assessment={detailAssessment} />}
-          <CriteriaEvidence results={criteriaResults} />
+          <CriteriaEvidence results={criteriaResults} facts={detailAssessment?.facts ?? []} />
           <section className="mt-6 border-t pt-4" aria-labelledby="description-title">
             <h3 id="description-title" className="text-base font-semibold">Job description</h3>
             {detail.description_html

@@ -283,7 +283,7 @@ test("matching ranks evidence-backed fits and reuses assessments until inputs ch
     await expect(page.getByText(new RegExp(`draft facts? from ${name}`))).toBeVisible();
   };
   await upload("matching.txt", [
-    "Built observability dashboards for distributed systems. Contact scout@example.com or +52 55 1234 5678.",
+    "Built observability dashboards for distributed systems. Contact scout@example.com or +52 55 1234 5678. Home address: Avenida Paseo de la Reforma 250, Mexico City.",
     "Performed classical piano recitals.",
   ].join("\n"));
   await page.getByRole("button", { name: "Approve profile" }).click();
@@ -299,7 +299,7 @@ test("matching ranks evidence-backed fits and reuses assessments until inputs ch
   const firstCalls = await calls();
   expect(firstCalls.map(({ posting }) => posting.title).sort()).toEqual(["Alpha Engineer", "Beta Engineer", "Zeta Engineer"]);
   expect(firstCalls.every(({ profile }) => profile.some((fact) => fact.includes("Built observability dashboards")))).toBe(true);
-  expect(JSON.stringify(firstCalls)).not.toMatch(/scout@example\.com|1234 5678|piano|draft-only/);
+  expect(JSON.stringify(firstCalls)).not.toMatch(/scout@example\.com|1234 5678|Reforma|piano|draft-only/);
 
   await inbox.getByRole("link", { name: "Zeta Engineer" }).click();
   const drawer = page.getByRole("dialog");
@@ -308,6 +308,7 @@ test("matching ranks evidence-backed fits and reuses assessments until inputs ch
   await expect(drawer.locator("blockquote").filter({ hasText: "Build observability dashboards for distributed systems." })).toBeVisible();
   const compensation = drawer.getByRole("listitem").filter({ hasText: "Compensation" });
   await expect(compensation.getByText("Unresolved", { exact: true })).toBeVisible();
+  await expect(compensation.getByText("Salary is discussed at the interview.")).toBeVisible();
   await expect(compensation.getByText("Compensation is discussed during interviews.", { exact: true })).toBeVisible();
   await drawer.getByRole("button", { name: "Save opportunity" }).click();
   await page.keyboard.press("Escape");
@@ -327,6 +328,8 @@ test("matching ranks evidence-backed fits and reuses assessments until inputs ch
   await page.goto("/settings");
   await page.getByLabel("Target roles").fill("Engineer");
   await page.getByRole("button", { name: "Save preferences" }).click();
+  await page.goto("/");
+  await expect(inbox.getByRole("link", { name: "Alpha Engineer" })).toBeVisible({ timeout: 15_000 });
   await expect.poll(async () => (await calls()).length).toBe(7);
   await page.goto("/profile");
   await page.getByRole("button", { name: "Approve profile" }).click();

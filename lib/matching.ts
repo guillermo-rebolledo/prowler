@@ -26,7 +26,7 @@ export async function assessOpportunity(id: string) {
   const result: Parameters<typeof finishMatchingCall>[1] = {};
   let paused = false;
   try {
-    const origin = process.env.NODE_ENV !== "production" ? process.env.OPENAI_API_ORIGIN : undefined;
+    const origin = process.env.NODE_ENV === "development" && !process.env.VERCEL ? process.env.OPENAI_API_ORIGIN : undefined;
     const response = await fetch(new URL("/v1/responses", origin ?? "https://api.openai.com"), {
       method: "POST",
       headers: { Authorization: `Bearer ${apiKey}`, "Content-Type": "application/json" },
