@@ -5,7 +5,9 @@ test("review decisions follow an Opportunity through a Greenhouse refresh", asyn
   test.setTimeout(60_000);
   const drawer = page.getByRole("dialog");
   const reviewStatus = drawer.getByRole("status");
-  const scout = () => page.getByRole("button", { name: "Scout now" }).click();
+  const scoutButton = page.getByRole("button", { name: "Scout now" });
+  const scout = () => scoutButton.click();
+  const greenhouseRuns = page.getByRole("region", { name: "Recent runs" }).getByRole("listitem").filter({ hasText: "Greenhouse" });
   const openOpportunity = (name: string) => page.getByRole("link", { name, exact: true }).click();
   const closeDrawer = async () => {
     await page.keyboard.press("Escape");
@@ -19,7 +21,8 @@ test("review decisions follow an Opportunity through a Greenhouse refresh", asyn
   await expect(page.getByText("No opportunities awaiting assessment.")).toBeVisible();
   await expect(page.getByText("No scouting runs yet.")).toBeVisible();
   await scout();
-  await expect(page.getByText("Succeeded · 3 postings")).toBeVisible({ timeout: 20_000 });
+  await expect(greenhouseRuns.getByText("Succeeded · 3 postings")).toBeVisible({ timeout: 20_000 });
+  await expect(scoutButton).toBeEnabled();
 
   await page.reload();
   await expect(page.getByText("Succeeded · 3 postings")).toBeVisible();
@@ -97,7 +100,7 @@ test("review decisions follow an Opportunity through a Greenhouse refresh", asyn
 
   await request.post("http://127.0.0.1:3147/closed");
   await scout();
-  await expect(page.getByRole("listitem").filter({ hasText: "Greenhouse" }).getByText("Succeeded · 0 postings")).toBeVisible({ timeout: 20_000 });
+  await expect(greenhouseRuns.getByText("Succeeded · 0 postings")).toBeVisible({ timeout: 20_000 });
   await expect(page.getByText("Closed", { exact: true })).toBeVisible();
   await page.reload();
   await expect(page.getByText("Closed", { exact: true })).toBeVisible();
@@ -141,7 +144,7 @@ test("review decisions follow an Opportunity through a Greenhouse refresh", asyn
   await scout();
   try {
     await expect.poll(async () => (await request.get("http://127.0.0.1:3147/held")).status()).toBe(200);
-    await expect(page.getByText("Scouting…", { exact: true })).toBeVisible();
+    await expect(greenhouseRuns.getByText("Scouting…", { exact: true })).toBeVisible();
     await expect(page.getByRole("button", { name: "Scout now" })).toBeDisabled();
     await request.post("http://127.0.0.1:3147/updated");
     await otherTab.getByRole("button", { name: "Scout now" }).click();
@@ -150,7 +153,7 @@ test("review decisions follow an Opportunity through a Greenhouse refresh", asyn
     await request.post("http://127.0.0.1:3147/release");
   }
   await page.bringToFront();
-  await expect(page.getByText("Superseded by a newer source result")).toBeVisible({ timeout: 20_000 });
+  await expect(greenhouseRuns.getByText("Superseded by a newer source result")).toBeVisible({ timeout: 20_000 });
   await expect(page.getByText("Open", { exact: true })).toHaveCount(2);
 });
 
