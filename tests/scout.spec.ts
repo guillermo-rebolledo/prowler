@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { Client } from "pg";
 
 test("review decisions follow an Opportunity through a Greenhouse refresh", async ({ page, context, request }) => {
   test.setTimeout(60_000);
@@ -13,7 +14,7 @@ test("review decisions follow an Opportunity through a Greenhouse refresh", asyn
   const showView = (name: string) => page.getByRole("navigation", { name: "Opportunity views" })
     .getByRole("link", { name, exact: true }).click();
 
-  await page.goto("/");
+  await page.goto("/?view=pending");
   await expect(page.getByText("No opportunities awaiting assessment.")).toBeVisible();
   await expect(page.getByText("No scouting runs yet.")).toBeVisible();
   await scout();
@@ -167,7 +168,7 @@ test("Search Preferences screen the inbox and preserve Review Decisions", async 
   };
 
   await request.post("http://127.0.0.1:3147/screening");
-  await page.goto("/");
+  await page.goto("/?view=pending");
   await page.getByRole("button", { name: "Scout now" }).click();
   await expect(job("Senior Product Engineer")).toBeVisible({ timeout: 20_000 });
   await expect(job("Senior Platform Engineer")).toBeVisible();
@@ -197,7 +198,8 @@ test("Search Preferences screen the inbox and preserve Review Decisions", async 
   await expect(criterion("Work arrangement").getByLabel("Remote")).toBeChecked();
 
   // An explicit conflict leaves the inbox and stays inspectable with its evidence.
-  await page.getByRole("link", { name: "Opportunities" }).click();
+  await page.getByRole("link", { name: "Opportunities", exact: true }).click();
+  await showView("Awaiting assessment");
   await expect(job("Senior Platform Engineer")).toBeVisible();
   await expect(job("Senior Product Engineer")).toHaveCount(0);
   await showView("Screened out");
@@ -232,7 +234,8 @@ test("Search Preferences screen the inbox and preserve Review Decisions", async 
   await criterion("Seniority").getByLabel("Intern").check();
   await criterion("Seniority").getByLabel("Required").check();
   await save();
-  await page.getByRole("link", { name: "Opportunities" }).click();
+  await page.getByRole("link", { name: "Opportunities", exact: true }).click();
+  await showView("Awaiting assessment");
   await expect(page.getByText("No opportunities awaiting assessment.")).toBeVisible();
   await showView("Saved");
   await expect(job("Senior Platform Engineer")).toBeVisible();
@@ -240,8 +243,129 @@ test("Search Preferences screen the inbox and preserve Review Decisions", async 
   await page.getByRole("link", { name: "Settings" }).click();
   await criterion("Seniority").getByLabel("Intern").uncheck();
   await save();
-  await page.getByRole("link", { name: "Opportunities" }).click();
+  await page.getByRole("link", { name: "Opportunities", exact: true }).click();
+  await showView("Awaiting assessment");
   await expect(job("Senior Product Engineer")).toBeVisible();
   await expect(job("Junior Product Engineer")).toBeVisible();
   await expect(job("Senior Platform Engineer")).toHaveCount(0);
+});
+
+test("matching ranks evidence-backed fits and reuses assessments until inputs change", async ({ page, request }) => {
+  test.setTimeout(90_000);
+  const source = "http://127.0.0.1:3147";
+  const view = (name: string) => page.getByRole("navigation", { name: "Opportunity views" })
+    .getByRole("link", { name, exact: true });
+  const runs = page.getByRole("region", { name: "Recent runs" });
+  const scout = async (count = 4) => {
+    const latest = runs.getByRole("listitem").first();
+    const previous = await latest.count() ? await latest.locator("time").getAttribute("datetime") : null;
+    await page.getByRole("button", { name: "Scout now" }).click();
+    if (previous) await expect(latest.locator("time")).not.toHaveAttribute("datetime", previous);
+    await expect(latest.getByText(`Succeeded · ${count} postings`, { exact: true })).toBeVisible({ timeout: 30_000 });
+  };
+  const calls = async () => (await (await request.get(`${source}/matching-calls`)).json()) as {
+    posting: { title: string };
+    profile: string[];
+  }[];
+
+  await request.post(`${source}/matching`);
+  await page.goto("/settings");
+  await page.getByLabel("Country you will work from").selectOption("MX");
+  await page.getByRole("group", { name: "Location", exact: true }).getByLabel("Required").check();
+  await page.getByLabel("Minimum annual base pay").fill("100000");
+  await page.getByRole("button", { name: "Save preferences" }).click();
+  await expect(page.getByText("Preferences saved.")).toBeVisible();
+
+  await page.goto("/profile");
+  const upload = async (name: string, contents: string) => {
+    await page.getByLabel("Résumé").setInputFiles({ name, mimeType: "text/plain", buffer: Buffer.from(contents) });
+    await page.getByRole("button", { name: "Import résumé" }).click();
+    await expect(page.getByText(new RegExp(`draft facts? from ${name}`))).toBeVisible();
+  };
+  await upload("matching.txt", [
+    "Built observability dashboards for distributed systems. Contact scout@example.com or +52 55 1234 5678. Home address: Avenida Paseo de la Reforma 250, Mexico City.",
+    "Performed classical piano recitals.",
+  ].join("\n"));
+  await page.getByRole("button", { name: "Approve profile" }).click();
+  await expect(page.getByRole("region", { name: "Approved facts" }).getByRole("textbox", { name: /Built observability dashboards/ })).toBeVisible();
+  await upload("draft.txt", "Built observability dashboards with draft-only frameworks.");
+
+  await page.goto("/");
+  await scout();
+  const inbox = page.getByRole("region", { name: "Opportunities", exact: true });
+  await expect(inbox.getByRole("heading", { level: 2 })).toHaveText(["Zeta Engineer", "Alpha Engineer"]);
+  await expect(inbox.getByText("Strong fit", { exact: true })).toBeVisible();
+  await expect(inbox.getByText("Possible fit", { exact: true })).toBeVisible();
+  const firstCalls = await calls();
+  expect(firstCalls.map(({ posting }) => posting.title).sort()).toEqual(["Alpha Engineer", "Beta Engineer", "Zeta Engineer"]);
+  expect(firstCalls.every(({ profile }) => profile.some((fact) => fact.includes("Built observability dashboards")))).toBe(true);
+  expect(JSON.stringify(firstCalls)).not.toMatch(/scout@example\.com|1234 5678|Reforma|piano|draft-only/);
+
+  await inbox.getByRole("link", { name: "Zeta Engineer" }).click();
+  const drawer = page.getByRole("dialog");
+  await expect(drawer.getByRole("heading", { name: "Fit Assessment" })).toBeVisible();
+  await expect(drawer.getByText("Your observability experience aligns with the work.")).toBeVisible();
+  await expect(drawer.locator("blockquote").filter({ hasText: "Build observability dashboards for distributed systems." })).toBeVisible();
+  const compensation = drawer.getByRole("listitem").filter({ hasText: "Compensation" });
+  await expect(compensation.getByText("Unresolved", { exact: true })).toBeVisible();
+  await expect(compensation.getByText("Salary is discussed at the interview.")).toBeVisible();
+  await expect(compensation.getByText("Compensation is discussed during interviews.", { exact: true })).toBeVisible();
+  await drawer.getByRole("button", { name: "Save opportunity" }).click();
+  await page.keyboard.press("Escape");
+  await view("Low fits").click();
+  await expect(inbox.getByRole("link", { name: "Beta Engineer" })).toBeVisible();
+  await view("Screened out").click();
+  await expect(inbox.getByRole("link", { name: "Excluded Engineer" })).toBeVisible();
+  await scout();
+  expect(await calls()).toHaveLength(3);
+
+  await request.post(`${source}/matching-updated`);
+  await scout();
+  expect((await calls()).slice(3).map(({ posting }) => posting.title)).toEqual(["Zeta Engineer"]);
+  await view("Saved").click();
+  await expect(inbox.getByRole("link", { name: "Zeta Engineer" })).toBeVisible();
+
+  await page.goto("/settings");
+  await page.getByLabel("Target roles").fill("Engineer");
+  await page.getByRole("button", { name: "Save preferences" }).click();
+  await page.goto("/");
+  await expect(inbox.getByRole("link", { name: "Alpha Engineer" })).toBeVisible({ timeout: 15_000 });
+  await expect.poll(async () => (await calls()).length).toBe(7);
+  await page.goto("/profile");
+  await page.getByRole("button", { name: "Approve profile" }).click();
+  await expect.poll(async () => (await calls()).length).toBe(10);
+  expect(JSON.stringify((await calls()).slice(7))).toContain("draft-only");
+
+  await request.post(`${source}/matching-rate-limited`);
+  await page.goto("/");
+  await scout(6);
+  expect(await calls()).toHaveLength(11);
+  await view("Awaiting assessment").click();
+  await expect(inbox.getByRole("heading", { level: 2 })).toHaveText(["Gamma Engineer", "Omega Engineer"]);
+  await expect(inbox.getByText("Assessment pending", { exact: true })).toHaveCount(2);
+  await scout(6);
+  expect(await calls()).toHaveLength(11);
+
+  // Seed accounting windows instead of spending money or waiting for a quota reset.
+  const db = new Client({ connectionString: process.env.TEST_DATABASE_URL });
+  await db.connect();
+  try {
+    await db.query("UPDATE matching_calls SET retry_after = NULL");
+    await request.post(`${source}/matching-budget-limited`);
+    for (const [callsToSeed, tokens, cost] of [[1, 0, 5_000_000], [1, 200_000, 0], [100, 0, 0]]) {
+      const seeded = await db.query<{ id: string }>(
+        `INSERT INTO matching_calls (opportunity_id, input_key, finished_at, tokens, estimated_microusd)
+         SELECT sample.opportunity_id, 'fixture-limit', now(), $2, $3
+         FROM (SELECT opportunity_id FROM matching_calls LIMIT 1) sample, generate_series(1, $1)
+         RETURNING id`,
+        [callsToSeed, tokens, cost],
+      );
+      await scout(6);
+      expect(await calls()).toHaveLength(11);
+      await expect(inbox.getByText("Assessment pending", { exact: true })).toHaveCount(2);
+      await db.query("DELETE FROM matching_calls WHERE id = ANY($1::bigint[])", [seeded.rows.map(({ id }) => id)]);
+    }
+  } finally {
+    await db.end();
+  }
 });

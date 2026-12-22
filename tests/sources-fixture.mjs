@@ -1,7 +1,10 @@
 import { createServer } from "node:http";
 
 const states = new Set(["updated", "failure", "incomplete", "closed", "reopened", "stale", "screening"]);
+for (const state of ["matching", "matching-updated", "matching-rate-limited", "matching-budget-limited"]) states.add(state);
 let state = "initial";
+let matchingCalls = [];
+const evidence = "Build observability dashboards for distributed systems.";
 let heldBoardResponse;
 
 const jobs = ["Product Engineer", "Design Engineer", "Platform Engineer"].map((title, index) => ({
@@ -26,6 +29,21 @@ const screeningJobs = [
   content,
 }));
 
+function matchingJobs() {
+  const titles = ["Alpha", "Beta", "Excluded", "Zeta"];
+  if (state.endsWith("-limited")) titles.push("Gamma", "Omega");
+  return titles.map((name, index) => ({
+    ...jobs[0],
+    id: 601 + index,
+    title: `${name} Engineer`,
+    location: { name: name === "Excluded" ? "Remote - US" : "Remote - Mexico" },
+    content: `<p>${evidence}</p><p>Compensation is discussed during interviews.</p>${
+      name === "Zeta" && state !== "matching" ? "<p>Own incident response.</p>" : ""
+    }`,
+    absolute_url: `https://job-boards.greenhouse.io/fixture/jobs/${601 + index}`,
+  }));
+}
+
 const repositories = [
   {
     name: "prowler",
@@ -39,7 +57,7 @@ const repositories = [
   { name: "borrowed", html_url: "https://github.com/fixture-user/borrowed", description: "A fork.", language: "Go", fork: true, private: false },
 ];
 
-createServer((request, response) => {
+createServer(async (request, response) => {
   response.setHeader("Content-Type", "application/json");
   const requestedState = request.url?.slice(1);
   if (request.url === "/held") {
@@ -54,7 +72,54 @@ createServer((request, response) => {
   }
   if (request.method === "POST" && states.has(requestedState)) {
     state = requestedState;
+    if (state === "matching") matchingCalls = [];
     response.end("{}");
+    return;
+  }
+
+  if (request.url === "/matching-calls") {
+    response.end(JSON.stringify(matchingCalls));
+    return;
+  }
+
+  if (request.method === "POST" && request.url === "/v1/responses") {
+    let body = "";
+    for await (const chunk of request) body += chunk;
+    const payload = JSON.parse(body);
+    const input = JSON.parse(payload.input);
+    if (!state.startsWith("matching") || !matchingJobs().some(({ title }) => title === input.posting.title)) {
+      response.writeHead(422).end("{}");
+      return;
+    }
+
+    matchingCalls.push(input);
+    if (state === "matching-rate-limited" && /^(?:Gamma|Omega)/.test(input.posting.title)) {
+      response.writeHead(429, { "Retry-After": "360" }).end("{}");
+      return;
+    }
+
+    const rating = input.posting.title.startsWith("Zeta") ? "strong"
+      : input.posting.title.startsWith("Beta") ? "low" : "possible";
+    response.end(JSON.stringify({
+      status: "completed",
+      usage: { input_tokens: 800, output_tokens: 200 },
+      output: [{ type: "message", content: [{
+        type: "output_text",
+        text: JSON.stringify({
+          rating,
+          reasons: [{
+            reason: "Your observability experience aligns with the work.",
+            postingQuote: evidence,
+            profileFact: input.profile[0] ?? null,
+          }],
+          facts: [{
+            criterion: "compensation",
+            fact: "Salary is discussed at the interview.",
+            postingQuote: "Compensation is discussed during interviews.",
+          }],
+        }),
+      }] }],
+    }));
     return;
   }
 
@@ -83,7 +148,7 @@ createServer((request, response) => {
       return;
     }
 
-    const listings = ["closed", "incomplete", "stale"].includes(state) ? [] : state === "screening" ? screeningJobs : jobs.map((job) => (
+    const listings = ["closed", "incomplete", "stale"].includes(state) ? [] : state === "screening" ? screeningJobs : state.startsWith("matching") ? matchingJobs() : jobs.map((job) => (
       state === "initial" ? job : {
         ...job,
         title: `Senior ${job.title}`,

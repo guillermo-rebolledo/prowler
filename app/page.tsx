@@ -6,7 +6,8 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Empty, EmptyDescription } from "@/components/ui/empty";
 import { cn } from "@/lib/utils";
-import { getOpportunity, getPreferences, listOpportunities, listRuns, type ReviewDecision, type ScoutingRun } from "../lib/db";
+import { getFitAssessments, getMatchingContext, getOpportunity, listOpportunities, listRuns, type ReviewDecision, type ScoutingRun } from "../lib/db";
+import { matchingInput, type FitAssessment, type FitRating } from "../lib/fit";
 import { configuredBoard } from "../lib/greenhouse";
 import { criterionLabels } from "../lib/preferences";
 import { isScreenedOut, screen, type CriterionResult } from "../lib/screening";
@@ -24,7 +25,9 @@ const dateFormat = new Intl.DateTimeFormat("en", {
 });
 
 const views = [
-  { value: null, decision: null, label: "Awaiting assessment", href: "/", empty: "No opportunities awaiting assessment." },
+  { value: null, decision: null, label: "Review Inbox", href: "/", empty: "No strong or possible fits awaiting review." },
+  { value: "pending", decision: null, label: "Awaiting assessment", href: "/?view=pending", empty: "No opportunities awaiting assessment." },
+  { value: "low", decision: null, label: "Low fits", href: "/?view=low", empty: "No low fits awaiting review." },
   { value: "saved", decision: "saved", label: "Saved", href: "/?view=saved", empty: "No saved opportunities yet." },
   { value: "later", decision: "later", label: "Later Queue", href: "/?view=later", empty: "No opportunities to review later." },
   { value: "screened", decision: null, label: "Screened out", href: "/?view=screened", empty: "No opportunities conflict with your required criteria." },
@@ -59,31 +62,41 @@ function AvailabilityBadge({ availability }: { availability: keyof typeof availa
   return <Badge variant={variant}>{label}</Badge>;
 }
 
-function AssessmentBadge({ screenedOut }: { screenedOut: boolean }) {
-  return screenedOut
-    ? <Badge variant="destructive">Screened out</Badge>
-    : <Badge variant="secondary">Assessment pending</Badge>;
+const fitBadges = {
+  strong: { label: "Strong fit", variant: "default", order: 0 },
+  possible: { label: "Possible fit", variant: "secondary", order: 1 },
+  low: { label: "Low fit", variant: "outline", order: 2 },
+} as const;
+
+function AssessmentBadge({ screenedOut, rating }: { screenedOut: boolean; rating?: FitRating }) {
+  if (screenedOut) return <Badge variant="destructive">Screened out</Badge>;
+  if (!rating) return <Badge variant="secondary">Assessment pending</Badge>;
+
+  const { label, variant } = fitBadges[rating];
+  return <Badge variant={variant}>{label}</Badge>;
 }
 
-function CriteriaEvidence({ results }: { results: CriterionResult[] }) {
-  if (results.length === 0) return null;
-
+function FitEvidence({ assessment }: { assessment: FitAssessment }) {
   return (
-    <section className="mt-6 border-t pt-4" aria-labelledby="criteria-title">
-      <h3 id="criteria-title" className="text-base font-semibold">Search Preferences</h3>
+    <section className="mt-6 border-t pt-4" aria-labelledby="fit-title">
+      <h3 id="fit-title" className="text-base font-semibold">Fit Assessment</h3>
+      {assessment.reasons.every(({ profileFact }) => profileFact === null) && (
+        <p className="mt-2 text-sm text-muted-foreground">No relevant approved profile fact was available for this assessment.</p>
+      )}
       <ul role="list" className="mt-2 divide-y">
-        {results.map(({ criterion, importance, verdict, evidence }) => (
-          <li key={criterion} className="flex flex-col gap-1 py-3">
-            <div className="flex flex-wrap items-center gap-2">
-              <span className="font-medium">{criterionLabels[criterion]}</span>
-              <span className="text-sm text-muted-foreground">{importance === "required" ? "Required" : "Preferred"}</span>
-              <Badge variant={verdictBadges[verdict].variant}>{verdictBadges[verdict].label}</Badge>
+        {assessment.reasons.map(({ reason, postingQuote, profileFact }, index) => (
+          <li key={index} className="flex flex-col gap-2 py-3 wrap-anywhere">
+            <p>{reason}</p>
+            <div className="text-sm text-muted-foreground">
+              <p className="font-medium">Posting evidence</p>
+              <blockquote className="border-s-2 ps-3">{postingQuote}</blockquote>
             </div>
-            {evidence.length === 0
-              ? <p className="text-sm text-muted-foreground">The posting has no clear evidence.</p>
-              : evidence.map((quote) => (
-                <blockquote key={quote} className="border-s-2 ps-3 text-sm text-muted-foreground wrap-anywhere">{quote}</blockquote>
-              ))}
+            {profileFact && (
+              <div className="text-sm text-muted-foreground">
+                <p className="font-medium">Approved profile evidence</p>
+                <blockquote className="border-s-2 ps-3">{profileFact}</blockquote>
+              </div>
+            )}
           </li>
         ))}
       </ul>
@@ -91,7 +104,39 @@ function CriteriaEvidence({ results }: { results: CriterionResult[] }) {
   );
 }
 
+function CriteriaEvidence({ results, facts }: { results: CriterionResult[]; facts: FitAssessment["facts"] }) {
+  if (results.length === 0) return null;
+
+  return (
+    <section className="mt-6 border-t pt-4" aria-labelledby="criteria-title">
+      <h3 id="criteria-title" className="text-base font-semibold">Search Preferences</h3>
+      <ul role="list" className="mt-2 divide-y">
+        {results.map(({ criterion, importance, verdict, evidence }) => {
+          const extracted = facts.filter((fact) => fact.criterion === criterion);
+          const quotes = [...new Set([...evidence, ...extracted.map(({ postingQuote }) => postingQuote)])];
+          return (
+            <li key={criterion} className="flex flex-col gap-1 py-3">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="font-medium">{criterionLabels[criterion]}</span>
+                <span className="text-sm text-muted-foreground">{importance === "required" ? "Required" : "Preferred"}</span>
+                <Badge variant={verdictBadges[verdict].variant}>{verdictBadges[verdict].label}</Badge>
+              </div>
+              {extracted.map(({ fact }) => <p key={fact} className="text-sm wrap-anywhere">{fact}</p>)}
+              {quotes.length === 0
+                ? <p className="text-sm text-muted-foreground">The posting has no clear evidence.</p>
+                : quotes.map((quote) => (
+                  <blockquote key={quote} className="border-s-2 ps-3 text-sm text-muted-foreground wrap-anywhere">{quote}</blockquote>
+                ))}
+            </li>
+          );
+        })}
+      </ul>
+    </section>
+  );
+}
+
 function runOutcome(run: ScoutingRun) {
+  if (run.assessment_pending) return `Assessing fits · ${run.posting_count} postings fetched`;
   switch (run.status) {
     case "succeeded":
       return `Succeeded · ${run.posting_count} ${run.posting_count === 1 ? "posting" : "postings"}`;
@@ -115,19 +160,43 @@ export default async function Home({ searchParams }: PageProps<"/">) {
 
   // A terminal run must be followed by reads that can see its committed posting changes.
   const runs = await listRuns();
-  const [listed, detail, preferences] = await Promise.all([
+  const [listed, detail, context] = await Promise.all([
     listOpportunities(activeView.decision),
     selected.success ? getOpportunity(selected.data) : undefined,
-    getPreferences(),
+    getMatchingContext(),
   ]);
-  // Screening on read keeps unreviewed Opportunities current as postings and preferences change.
-  // ponytail: rereads every unreviewed description per render. Store results if boards grow to thousands of postings.
-  const opportunities = activeView.decision === null
-    ? listed.filter((item) => isScreenedOut(screen(item, preferences)) === (activeView.value === "screened"))
-    : listed;
-  const criteriaResults = detail ? screen(detail, preferences) : [];
+  const postings = new Map(listed.map((item) => [item.id, item]));
+  if (detail) postings.set(detail.id, detail);
+  const results = new Map([...postings].map(([id, item]) => [id, screen(item, context.preferences)]));
+  const assessmentKeys = [...postings].flatMap(([id, item]) => {
+    const input = matchingInput(item, context, results.get(id));
+    return input ? [{ id, key: input.key }] : [];
+  });
+  const assessments = await getFitAssessments(assessmentKeys);
 
-  const activeRun = runs.some((run) => run.status === "queued" || run.status === "running");
+  const opportunities = listed.filter((item) => {
+    if (activeView.decision !== null) return true;
+    if (item.availability === "closed") return false;
+    const screened = isScreenedOut(results.get(item.id) ?? []);
+    if (activeView.value === "screened") return screened;
+    if (screened) return false;
+
+    const rating = assessments.get(item.id)?.rating;
+    if (activeView.value === "pending") return !rating;
+    if (activeView.value === "low") return rating === "low";
+    return rating === "strong" || rating === "possible";
+  });
+  if (activeView.value === null) {
+    opportunities.sort((a, b) =>
+      fitBadges[assessments.get(a.id)!.rating].order - fitBadges[assessments.get(b.id)!.rating].order);
+  }
+
+  const detailAssessment = detail && assessments.get(detail.id);
+  const criteriaResults = detail ? results.get(detail.id) ?? [] : [];
+
+  const activeRun = runs.some((run) => run.assessment_pending || run.status === "queued" || run.status === "running");
+  const awaitingReassessment = Boolean(process.env.OPENAI_API_KEY) && assessmentKeys.some(({ id }) =>
+    postings.get(id)?.availability !== "closed" && !assessments.has(id));
 
   return (
     <>
@@ -169,7 +238,7 @@ export default async function Home({ searchParams }: PageProps<"/">) {
                     </Link>
                   </h2>
                   <div className="flex flex-wrap gap-1.5">
-                    {activeView.decision === null && <AssessmentBadge screenedOut={activeView.value === "screened"} />}
+                    {activeView.decision === null && <AssessmentBadge screenedOut={activeView.value === "screened"} rating={assessments.get(item.id)?.rating} />}
                     {(activeView.decision !== null || item.availability !== "open") && (
                       <AvailabilityBadge availability={item.availability} />
                     )}
@@ -213,7 +282,9 @@ export default async function Home({ searchParams }: PageProps<"/">) {
                   )}
                 </div>
               </section>
-              {activeRun && <RefreshRuns />}
+              {(activeRun || awaitingReassessment) && (
+                <RefreshRuns durationMs={activeRun ? undefined : 20_000} />
+              )}
             </CardContent>
           </Card>
         </aside>
@@ -229,7 +300,7 @@ export default async function Home({ searchParams }: PageProps<"/">) {
           subtitle={detail.location ? `${detail.company_name} · ${detail.location}` : detail.company_name}
         >
           <div className="flex flex-wrap gap-1.5">
-            <AssessmentBadge screenedOut={detail.decision === null && isScreenedOut(criteriaResults)} />
+            <AssessmentBadge screenedOut={detail.decision === null && isScreenedOut(criteriaResults)} rating={detailAssessment?.rating} />
             <AvailabilityBadge availability={detail.availability} />
           </div>
           <div className="my-5 flex flex-wrap gap-x-5 gap-y-2 text-primary underline underline-offset-4">
@@ -254,7 +325,8 @@ export default async function Home({ searchParams }: PageProps<"/">) {
               </Button>
             ))}
           </form>
-          <CriteriaEvidence results={criteriaResults} />
+          {detailAssessment && <FitEvidence assessment={detailAssessment} />}
+          <CriteriaEvidence results={criteriaResults} facts={detailAssessment?.facts ?? []} />
           <section className="mt-6 border-t pt-4" aria-labelledby="description-title">
             <h3 id="description-title" className="text-base font-semibold">Job description</h3>
             {detail.description_html

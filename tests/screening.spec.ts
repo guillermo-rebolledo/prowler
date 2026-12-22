@@ -15,6 +15,7 @@ test("location conflicts need an explicit country restriction", () => {
   check({ location: { importance: "required", value: "MX" } }, [
     ["conflict", { location: "Remote", text: "This is a US-only remote role." }],
     ["conflict", { location: "Remote", text: "You must be based in the U.S. to apply." }],
+    ["conflict", { text: "Applicants are ineligible unless they live in the United Kingdom." }],
     ["conflict", { location: "Remote", text: "Candidates must reside in Canada or the United Kingdom." }],
     ["conflict", { location: "Remote", text: "Work from anywhere in the United States." }],
     ["conflict", { location: "Remote (US only)" }],

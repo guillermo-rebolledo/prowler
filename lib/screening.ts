@@ -54,8 +54,12 @@ function judge(mentions: Mention[], accepted: ReadonlySet<string>): Verdict {
   return mentions.length > 0 && mentions.every((mention) => mention?.isDisjointFrom(accepted)) ? "conflict" : "unresolved";
 }
 
+export function postingText(html: string) {
+  return decodeHTML(html.replace(/<(?:br|\/(?:p|div|li|h\d|tr|td|th|blockquote))\b[^>]*>/gi, "\n").replace(/<[^>]*>/g, ""));
+}
+
 function readSentences(html: string) {
-  return decodeHTML(html.replace(/<(?:br|\/(?:p|div|li|h\d|tr|td|th|blockquote))\b[^>]*>/gi, "\n").replace(/<[^>]*>/g, ""))
+  return postingText(html)
     .split(/\n|(?<=[.!?])(?<!\bU\.S\.|\bU\.K\.|\bU\.S\.A\.)\s+/)
     .map((sentence) => sentence.replace(/\s+/g, " ").trim())
     .filter(Boolean);
@@ -246,6 +250,7 @@ function readPlaces(text: string, home: string): Place[] {
 
 const placeOnly = String.raw`(?<![\p{L}\d])(?:${placeNames})[\s-]+(?:based[\s-]+)?only\b`;
 const residencyPatterns = [
+  /\b(?:applicants?|candidates?) (?:are|will be) ineligible unless (?:they )?(?:live|reside|are based) (?:in|within)\s/giu,
   /\b(?:must|need to|required to)\b[^.;]{0,60}?\b(?:based|located|resid(?:e|ing)|liv(?:e|ing)|work(?:ing)?(?: remotely)? from)\s+(?:(?:in|within)\s)?/giu,
   /\b(?:only (?:open|available|hiring|considering|accepting|hire|consider|accept)|(?:open|available|hiring) only|(?:limited|restricted) to (?:candidates|applicants|residents))\b/giu,
   /\b(?:work|working|live|living|based|located|remote|remotely)\b(?: from)? anywhere (?:in|within)\s/giu,

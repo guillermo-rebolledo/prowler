@@ -4,6 +4,7 @@ import { refresh } from "next/cache";
 import { extractTextItems, getDocumentProxy } from "unpdf";
 import { z } from "zod";
 import { approveProfile, importProfileFacts, removeProfileFacts, saveProfileFacts } from "../../lib/db";
+import { requestReassessment } from "../../lib/reassessment";
 import { fetchRepositories, githubLogin } from "../../lib/github";
 import { pdfResumeText } from "../../lib/pdf-resume";
 import {
@@ -113,7 +114,7 @@ export async function saveFact(id: string, _previous: string | null, form: FormD
   const fact = factText.safeParse(form.get("fact"));
   if (!factId.safeParse(id).success) return null;
 
-  if (fact.success) await saveProfileFacts([{ id, fact: fact.data }]);
+  if (fact.success && await saveProfileFacts([{ id, fact: fact.data }])) await requestReassessment();
   // Always re-render: a rejected edit must show the stored fact again, not the typed text.
   refresh();
   return fact.success ? null : factTextError;
@@ -122,7 +123,7 @@ export async function saveFact(id: string, _previous: string | null, form: FormD
 export async function removeFact(id: string) {
   if (!factId.safeParse(id).success) return;
 
-  await removeProfileFacts([id]);
+  if (await removeProfileFacts([id])) await requestReassessment();
   refresh();
 }
 
@@ -137,6 +138,7 @@ export async function saveAllFacts(form: FormData, draftIds: string[]) {
   const facts = [...ids].map((id) => ({ id, fact: edits.data[id] }));
   if (facts.length === 0) return "No changes to save.";
   const saved = await saveProfileFacts(facts);
+  if (saved) await requestReassessment();
   refresh();
   if (saved === 0) return "No changes to save.";
   return `Saved ${saved} ${saved === 1 ? "fact" : "facts"}.`;
@@ -146,11 +148,11 @@ export async function removeAllFacts(ids: string[]) {
   const selected = z.array(factId).safeParse(ids);
   if (!selected.success || selected.data.length === 0) return;
 
-  await removeProfileFacts(selected.data);
+  if (await removeProfileFacts(selected.data)) await requestReassessment();
   refresh();
 }
 
 export async function approve() {
-  await approveProfile();
+  if (await approveProfile()) await requestReassessment();
   refresh();
 }

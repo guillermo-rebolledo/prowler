@@ -2,6 +2,7 @@
 
 import { refresh } from "next/cache";
 import { savePreferences } from "../../lib/db";
+import { requestReassessment } from "../../lib/reassessment";
 import { criteria, criterionLabels, searchPreferences, type Criterion } from "../../lib/preferences";
 
 export async function saveSettings(form: FormData) {
@@ -25,7 +26,7 @@ export async function saveSettings(form: FormData) {
     return { saved: false, message: `${criterion ? `${criterionLabels[criterion]}: ` : ""}${issue.message}` };
   }
 
-  await savePreferences(parsed.data);
+  if (await savePreferences(parsed.data)) await requestReassessment();
   refresh();
   return { saved: true, message: "Preferences saved." };
 }
