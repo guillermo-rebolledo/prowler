@@ -2,6 +2,7 @@ import { connection } from "next/server";
 import { listProfileFacts, type ProfileFact } from "../../lib/db";
 import { fetchRepositories, githubLogin, repositoryLabel } from "../../lib/github";
 import { addRepositories, approve, importLinkedin, importResume, removeFact, saveFact } from "./actions";
+import { FactEditor } from "./fact-editor";
 import { ImportForm } from "./import-form";
 
 const sourceLabels = {
@@ -18,7 +19,14 @@ function Facts({ label, facts }: { label: string; facts: ProfileFact[] }) {
         {facts.map((item) => (
           <li key={item.id}>
             <form className="fact" action={saveFact.bind(null, item.id)}>
-              <textarea name="fact" rows={2} maxLength={300} defaultValue={item.fact} aria-label={item.fact} />
+              <textarea
+                name="fact"
+                rows={2}
+                maxLength={300}
+                defaultValue={item.fact}
+                aria-label={item.fact}
+                data-fact-id={item.id}
+              />
               <div className="fact-actions">
                 <button className="secondary">Save fact</button>
                 <button className="secondary" formAction={removeFact.bind(null, item.id)}>Remove fact</button>
@@ -74,9 +82,12 @@ export default async function Profile({ searchParams }: PageProps<"/profile">) {
             )}
           </section>
 
-          {facts.length === 0 && <p className="empty">No profile facts yet.</p>}
-          {drafts.length > 0 && <Facts label="Draft facts" facts={drafts} />}
-          {approved.length > 0 && <Facts label="Approved facts" facts={approved} />}
+          {facts.length === 0 ? <p className="empty">No profile facts yet.</p> : (
+            <FactEditor>
+              {drafts.length > 0 && <Facts label="Draft facts" facts={drafts} />}
+              {approved.length > 0 && <Facts label="Approved facts" facts={approved} />}
+            </FactEditor>
+          )}
         </div>
 
         <aside className="scouting" aria-labelledby="import-title">

@@ -6,6 +6,7 @@ function factItem(page: Page, name: string, scope: Page | Locator = page) {
 
 const resume = `Guillermo Prowler
 hire@example.com · +52 55 1234 5678
+linkedin.com/in/fixture-user | fixture.dev
 
 EXPERIENCE
 
@@ -17,6 +18,7 @@ SKILLS
 
 TypeScript, PostgreSQL, Next.js
 AWS, GCP, SQL
+Node.js
 `;
 
 const positions = `Company Name,Title,Description,Location,Started On,Finished On
@@ -51,7 +53,9 @@ test("the job seeker imports, edits, and approves a Candidate Profile", async ({
   // A line that mentions a link, or names only upper-case tools, is still a fact.
   await expect(fact("Shipped https://example.com/tokens to 1M users.")).toBeVisible();
   await expect(fact("AWS, GCP, SQL")).toBeVisible();
+  await expect(fact("Node.js")).toBeVisible();
   await expect(page.getByRole("textbox", { name: /hire@example\.com/ })).toHaveCount(0);
+  await expect(page.getByRole("textbox", { name: /linkedin\.com\/in\/fixture-user/ })).toHaveCount(0);
   await expect(fact("EXPERIENCE")).toBeVisible();
 
   await page.getByLabel("LinkedIn export").setInputFiles([
@@ -167,4 +171,25 @@ test("the job seeker reviews a multi-page PDF résumé and keeps their profile a
     await expect(approved.getByRole("textbox")).toHaveCount(approvedCount);
     await expect(edited.getByRole("textbox")).toHaveValue("Maintained PostgreSQL services.");
   }
+
+  await edited.getByRole("textbox").fill("Maintained production PostgreSQL services.");
+  await approved.getByRole("textbox", { name: "Platform Engineer at Paper Trail", exact: true })
+    .fill("Platform Engineer at Paper Trail Studio");
+  await page.getByRole("button", { name: "Save all facts" }).click();
+  await expect(page.getByRole("status").filter({ hasText: "Saved 2 facts." })).toBeVisible();
+  await page.reload();
+  await expect(drafts.getByRole("textbox")).toHaveCount(2);
+  await expect(drafts.getByRole("textbox", { name: "Maintained production PostgreSQL services." })).toBeVisible();
+  await expect(drafts.getByRole("textbox", { name: "Platform Engineer at Paper Trail Studio" })).toBeVisible();
+  await expect(approved.getByRole("textbox")).toHaveCount(approvedCount - 2);
+
+  const removeAll = page.getByRole("button", { name: "Remove all facts" });
+  page.once("dialog", (dialog) => dialog.dismiss());
+  await removeAll.click();
+  await expect(drafts.getByRole("textbox")).toHaveCount(2);
+  page.once("dialog", (dialog) => dialog.accept());
+  await removeAll.click();
+  await expect(page.getByText("No profile facts yet.")).toBeVisible();
+  await page.reload();
+  await expect(page.getByText("No profile facts yet.")).toBeVisible();
 });

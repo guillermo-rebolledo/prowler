@@ -17,7 +17,9 @@ const maxExcerpt = 600;
 const maxFact = 300;
 const bullet = /^[-*•·]\s+/;
 const markdownHeading = /^#{1,6}\s/;
-const contact = /^(?:[\w.+-]+@[\w-]+\.\w+|(?:https?:\/\/|www\.)\S+|[+(]?\d[\d ()+.-]{6,})$/i;
+const contact = /^(?:[\w.+-]+@[\w-]+\.\w+|[+(]?\d[\d ()+.-]{6,})$/i;
+const webLink = /^(?:https?:\/\/|www\.)\S+$/i;
+const bareWebLink = /^(?:[a-z\d](?:[a-z\d-]*[a-z\d])?\.)+[a-z]{2,}(?:[/?#]\S*)?$/i;
 
 /**
  * A line carrying nothing but contact details, so the profile never starts with an address
@@ -25,7 +27,11 @@ const contact = /^(?:[\w.+-]+@[\w-]+\.\w+|(?:https?:\/\/|www\.)\S+|[+(]?\d[\d ()
  * silently would hide a fact the job seeker never got to inspect.
  */
 function contactDetails(line: string) {
-  return line.split(/\s*[·|•]\s*|\s{2,}/).every((part) => contact.test(part.trim()));
+  const parts = line.split(/\s*[·|•]\s*|\s{2,}/).map((part) => part.trim()).filter(Boolean);
+  // A URL with a path or scheme makes other bare domains in the same row recognizable
+  // as links. A technology name such as Node.js on its own stays eligible as a fact.
+  const linkedRow = parts.some((part) => webLink.test(part) || (bareWebLink.test(part) && part.includes("/")));
+  return parts.every((part) => contact.test(part) || (linkedRow && bareWebLink.test(part)) || webLink.test(part));
 }
 
 function fact(source: ProfileSource, reference: string, excerpt: string, text: string): ProfileFactInput {
