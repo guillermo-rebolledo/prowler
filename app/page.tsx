@@ -13,6 +13,7 @@ import { matchingInput, type FitAssessment, type FitRating } from "../lib/fit";
 import { configuredScoutingSources } from "../lib/start-scouting";
 import { criterionLabels } from "../lib/preferences";
 import { isScreenedOut, screen, type CriterionResult } from "../lib/screening";
+import { ActionFeedback } from "./action-feedback";
 import { review } from "./actions";
 import { Dashboard } from "./dashboard";
 import { Drawer } from "./drawer";
@@ -211,7 +212,7 @@ export default async function Home({ searchParams }: PageProps<"/">) {
         title="Opportunities"
         actions={
           <>
-            <ScoutForm disabled={activeRun || Boolean(cooldownUntil)} />
+            <ScoutForm active={activeRun} coolingDown={Boolean(cooldownUntil)} />
             <p className="w-full text-xs text-muted-foreground empty:hidden sm:text-right" role="status">
               {activeRun ? "Scouting is in progress." : cooldownUntil && (
                 <>Scout now available at <time dateTime={cooldownUntil.toISOString()}>{dateFormat.format(cooldownUntil)} UTC</time>.</>
@@ -343,10 +344,11 @@ export default async function Home({ searchParams }: PageProps<"/">) {
           returnFocusId={opportunityLinkId(detail.id)}
           fallbackFocusId={activeViewLinkId}
           footer={
-            <>
-              <div role="status" className="mb-2 empty:mb-0">
-                {detail.decision && <Badge>{reviewDecisions[detail.decision].label}</Badge>}
-              </div>
+            <ActionFeedback
+              kind="decision"
+              result={detail.decision}
+              message={detail.decision && <Badge>{reviewDecisions[detail.decision].label}</Badge>}
+            >
               <form className="flex flex-wrap gap-2" action={review.bind(null, detail.id)}>
                 {Object.entries(reviewDecisions).map(([decision, { action, icon: Icon }]) => (
                   <Button
@@ -362,7 +364,7 @@ export default async function Home({ searchParams }: PageProps<"/">) {
                   </Button>
                 ))}
               </form>
-            </>
+            </ActionFeedback>
           }
           title={detail.title}
           subtitle={detail.location ? `${detail.company_name} · ${detail.location}` : detail.company_name}

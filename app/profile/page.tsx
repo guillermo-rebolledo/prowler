@@ -1,3 +1,5 @@
+import { ChevronRight } from "lucide-react";
+import styles from "./evidence.module.css";
 import { connection } from "next/server";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
@@ -8,6 +10,7 @@ import { Input } from "@/components/ui/input";
 import { listProfileFacts, type ProfileFact } from "../../lib/db";
 import { fetchRepositories, githubLogin, repositoryLabel } from "../../lib/github";
 import { profileUploadLimitKilobytes } from "../../lib/profile";
+import { ActionFeedback } from "../action-feedback";
 import { Dashboard } from "../dashboard";
 import { addRepositories, approve, importLinkedin, importResume } from "./actions";
 import { FactEditor, FactForm } from "./fact-editor";
@@ -27,8 +30,11 @@ function Facts({ label, facts }: { label: string; facts: ProfileFact[] }) {
         {facts.map((item) => (
           <li key={item.id} className="flex flex-col gap-2 py-3">
             <FactForm id={item.id} fact={item.fact} status={item.status} />
-            <details className="text-sm text-muted-foreground wrap-anywhere">
-              <summary className="w-fit cursor-pointer">{sourceLabels[item.source]} · evidence</summary>
+            <details className={`${styles.evidence} text-sm text-muted-foreground wrap-anywhere`}>
+              <summary className="flex w-fit cursor-pointer list-none items-center gap-1">
+                <ChevronRight aria-hidden className="size-4" />
+                {sourceLabels[item.source]} · evidence
+              </summary>
               {item.excerpt !== item.fact && (
                 <blockquote className="mt-2 border-s-2 ps-3 whitespace-pre-wrap">{item.excerpt}</blockquote>
               )}
@@ -62,21 +68,24 @@ export default async function Profile({ searchParams }: PageProps<"/profile">) {
       <div className="flex min-w-0 flex-col gap-5">
         <section aria-label="Approval">
           <Alert role="group" aria-label="Profile approval">
-            <AlertDescription role="status">
-              {approved.length === 0
+            <ActionFeedback
+              kind="approval"
+              result={approved.length}
+              message={approved.length === 0
                 ? "No facts are approved, so matching stays paused."
                 : `${approved.length} approved ${approved.length === 1 ? "fact is" : "facts are"} eligible for matching.`}
-            </AlertDescription>
-            {(drafts.length > 0 || saved.length > 0) && (
-              <form action={approve} className="mt-2 flex flex-col items-start gap-2">
-                <p className="text-muted-foreground">
-                  {drafts.length > 0 && `${drafts.length} unsaved ${drafts.length === 1 ? "draft" : "drafts"}. `}
-                  {saved.length > 0 && `${saved.length} saved ${saved.length === 1 ? "fact awaits" : "facts await"} approval. `}
-                  Check facts and remove any contact details before approving.
-                </p>
-                <Button type="submit">Approve profile</Button>
-              </form>
-            )}
+            >
+              {(drafts.length > 0 || saved.length > 0) && (
+                <form action={approve} className="mt-2 flex flex-col items-start gap-2">
+                  <p className="text-muted-foreground">
+                    {drafts.length > 0 && `${drafts.length} unsaved ${drafts.length === 1 ? "draft" : "drafts"}. `}
+                    {saved.length > 0 && `${saved.length} saved ${saved.length === 1 ? "fact awaits" : "facts await"} approval. `}
+                    Check facts and remove any contact details before approving.
+                  </p>
+                  <Button type="submit">Approve profile</Button>
+                </form>
+              )}
+            </ActionFeedback>
           </Alert>
         </section>
 

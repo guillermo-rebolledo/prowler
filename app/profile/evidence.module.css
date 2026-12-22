@@ -1,0 +1,57 @@
+.evidence {
+  --duration: 140ms;
+  interpolate-size: allow-keywords;
+}
+
+.evidence[open] {
+  --duration: 180ms;
+}
+
+.evidence summary::-webkit-details-marker {
+  display: none;
+}
+
+.evidence summary svg {
+  transition: transform var(--duration) var(--feedback-ease);
+}
+
+.evidence[open] summary svg {
+  transform: rotate(90deg);
+}
+
+/* Keep the native disclosure in browsers without intrinsic size transitions. */
+@supports (interpolate-size: allow-keywords) and selector(details::details-content) {
+  .evidence::details-content {
+    display: flow-root;
+    height: 0;
+    overflow: clip;
+    opacity: 0;
+    transition:
+      height var(--duration) var(--feedback-ease),
+      opacity var(--duration) var(--feedback-ease),
+      content-visibility var(--duration) allow-discrete;
+  }
+
+  .evidence[open]::details-content {
+    height: auto;
+    opacity: 1;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .evidence summary svg {
+    transition: none;
+  }
+
+  .evidence::details-content {
+    transition: opacity 120ms var(--feedback-ease), content-visibility 120ms allow-discrete;
+  }
+}
+
+.evidence:has(summary:focus-visible) {
+  --duration: 0ms;
+}
+
+.evidence:has(summary:focus-visible)::details-content {
+  transition: none;
+}

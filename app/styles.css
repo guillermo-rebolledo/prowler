@@ -6,6 +6,7 @@
 
 :root {
   color-scheme: light;
+  --feedback-ease: cubic-bezier(0.23, 1, 0.32, 1);
   --background: #f6f5ef;
   --foreground: #202823;
   --card: #fffef9;

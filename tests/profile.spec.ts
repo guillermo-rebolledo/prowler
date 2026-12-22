@@ -76,10 +76,21 @@ test("the job seeker imports, edits, and approves a Candidate Profile", async ({
   await expect(fact("GraphQL")).toBeVisible();
 
   const current = factItem(page, "Staff Product Engineer at Fixture Studio · Mar 2021–present");
+  const opened = current.evaluate(row => new Promise<boolean>(resolve => {
+    row.addEventListener("transitionrun", () => resolve(true), { once: true });
+    setTimeout(() => resolve(false), 1500);
+  }));
   await current.getByText("LinkedIn export · evidence").click();
+  expect(await opened).toBe(true);
   await expect(current.getByText("Led the design systems team, shipping an accessible component library."))
     .toBeVisible();
+  const evidence = current.getByText("LinkedIn export · evidence");
   await expect(current.getByText("Positions.csv")).toBeVisible();
+  await evidence.press("Enter");
+  await expect(current.getByText("Positions.csv")).toBeHidden();
+  await evidence.press("Space");
+  await expect(current.getByText("Positions.csv")).toBeVisible();
+  expect(await current.evaluate(row => row.getAnimations({ subtree: true }).length)).toBe(0);
 
   const username = page.getByLabel("GitHub username");
   await username.fill("invalid username");
