@@ -4,7 +4,7 @@
 
 Prowler is a private, single-user app for scouting tech jobs. **Scout now** starts a durable workflow that fetches a configured Greenhouse board. Open an Opportunity to read the job description and visit the original listing. **Save** keeps it in Saved, **Review later** moves it to the Later Queue, and **Dismiss** removes it from the inbox.
 
-**Candidate Profile** imports your background from a résumé (plain text or Markdown), the CSV files of a LinkedIn data export (`Positions.csv` and `Skills.csv`), and the public GitHub repositories you select. Every import lands as draft facts with the excerpt and source reference behind them. Edit or remove facts, then **Approve profile**: only approved facts are eligible for matching, and editing an approved fact returns it to draft. Prowler stores the facts and their excerpts, never the files you import — the uploads are read in the import request and discarded.
+**Candidate Profile** imports your background from a résumé (PDF with selectable text, plain text, or Markdown), the CSV files of a LinkedIn data export (`Positions.csv` and `Skills.csv`), and the public GitHub repositories you select. Uploads are limited to 512 KB per file. For a scanned résumé, upload plain text or Markdown. Every import lands as draft facts with the excerpt and source reference behind them. Edit or remove facts, then select **Approve profile**. Only approved facts are eligible for matching, and editing an approved fact returns it to draft. Prowler reads uploads in memory during the import request, discards the originals, and stores the facts and their excerpts.
 
 GitHub repository lookups are unauthenticated, so GitHub rate-limits them by IP.
 

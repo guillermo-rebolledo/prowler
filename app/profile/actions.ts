@@ -1,27 +1,55 @@
 "use server";
 
 import { refresh } from "next/cache";
+import { extractText, getDocumentProxy } from "unpdf";
 import { z } from "zod";
 import { approveProfile, editProfileFact, importProfileFacts, removeProfileFact } from "../../lib/db";
 import { fetchRepositories, githubLogin } from "../../lib/github";
-import { githubFacts, linkedinFacts, resumeFacts, type ProfileFactInput } from "../../lib/profile";
-
-const maxUploadBytes = 512 * 1024;
+import {
+  githubFacts, linkedinFacts, profileUploadLimit, profileUploadLimitError, resumeFacts, type ProfileFactInput,
+} from "../../lib/profile";
 
 type Upload = { failure: string } | { name: string; text: string };
 
-/** Read an upload into memory. The file itself is never stored, so nothing outlives the import. */
-async function readUpload(entry: FormDataEntryValue | null): Promise<Upload> {
-  if (!(entry instanceof File) || entry.size === 0) return { failure: "Choose a file to import." };
-  if (entry.size > maxUploadBytes) return { failure: "That file is larger than 512 KB." };
+function checkUpload(entry: FormDataEntryValue | null): { failure: string } | { name: string; file: File } {
+  if (!(entry instanceof File) || entry.size === 0) return { failure: "Choose a non-empty file to import." };
+  if (entry.size > profileUploadLimit) return { failure: profileUploadLimitError };
+  return { name: entry.name.trim() || "upload", file: entry };
+}
 
-  const name = entry.name.trim() || "upload";
-  const text = await entry.text();
-  if (text.includes("\u0000") || text.startsWith("%PDF")) {
-    return { failure: `${name} is not plain text. Export it as text, Markdown, or CSV first.` };
+async function readPdf(name: string, data: Uint8Array): Promise<Upload> {
+  try {
+    const document = await getDocumentProxy(data, { stopAtErrors: true, verbosity: 0 });
+    try {
+      const { text } = await extractText(document);
+      const lines = text.join("\n").replaceAll("\u0000", "");
+      if (lines.trim()) return { name, text: lines };
+      return { failure: "This PDF has no selectable text. Upload a plain text or Markdown résumé instead." };
+    } finally {
+      await document.loadingTask.destroy();
+    }
+  } catch (error) {
+    if (error instanceof Error && error.name === "PasswordException") {
+      return { failure: "This PDF is password-protected. Upload a copy without a password, or use plain text or Markdown." };
+    }
+    return { failure: "Prowler could not read this PDF. Export a new copy or upload plain text or Markdown." };
+  }
+}
+
+/** Read the file in memory so only extracted facts and excerpts can outlive the request. */
+async function readResume(name: string, file: File): Promise<Upload> {
+  const data = new Uint8Array(await file.arrayBuffer());
+  const header = new TextDecoder().decode(data.subarray(0, 1024));
+  if (/(?:^|[\r\n])%PDF-\d\.\d/.test(header) || /\.pdf$/i.test(name) || file.type === "application/pdf") {
+    return readPdf(name, data);
   }
 
-  return { name, text };
+  if (/\.(?:txt|md|markdown)$/i.test(name) || ["text/plain", "text/markdown"].includes(file.type)) {
+    const text = new TextDecoder().decode(data);
+    if (!text.includes("\u0000")) return { name, text };
+  }
+
+  return { failure: "Upload a PDF with selectable text, or export your résumé as plain text or Markdown." };
 }
 
 function confirmImport(count: number, name: string) {
@@ -31,10 +59,12 @@ function confirmImport(count: number, name: string) {
 }
 
 export async function importResume(_previous: string | null, form: FormData) {
-  const upload = await readUpload(form.get("resume"));
+  const upload = checkUpload(form.get("resume"));
   if ("failure" in upload) return upload.failure;
 
-  return confirmImport(await importProfileFacts(resumeFacts(upload.name, upload.text)), upload.name);
+  const resume = await readResume(upload.name, upload.file);
+  if ("failure" in resume) return resume.failure;
+  return confirmImport(await importProfileFacts(resumeFacts(resume.name, resume.text)), resume.name);
 }
 
 export async function importLinkedin(_previous: string | null, form: FormData) {
@@ -44,10 +74,15 @@ export async function importLinkedin(_previous: string | null, form: FormData) {
   const facts: ProfileFactInput[] = [];
   const names: string[] = [];
   for (const entry of entries) {
-    const upload = await readUpload(entry);
+    const upload = checkUpload(entry);
     if ("failure" in upload) return upload.failure;
 
-    facts.push(...linkedinFacts(upload.name, upload.text));
+    const text = await upload.file.text();
+    if (text.includes("\u0000") || text.startsWith("%PDF")) {
+      return `${upload.name} is not plain text. Export it as text, Markdown, or CSV first.`;
+    }
+
+    facts.push(...linkedinFacts(upload.name, text));
     names.push(upload.name);
   }
 

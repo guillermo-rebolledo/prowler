@@ -82,9 +82,15 @@ export default async function Profile({ searchParams }: PageProps<"/profile">) {
         <aside className="scouting" aria-labelledby="import-title">
           <h2 id="import-title">Import</h2>
           <ImportForm action={importResume} submit="Import résumé">
-            <label htmlFor="resume">Résumé (plain text or Markdown)</label>
-            <p className="muted">Lines that hold only contact details are skipped.</p>
-            <input id="resume" name="resume" type="file" accept=".txt,.md,text/plain,text/markdown" />
+            <label htmlFor="resume">Résumé (PDF, plain text, or Markdown)</label>
+            <p className="muted" id="resume-help">Up to 512 KB. PDFs need selectable text. Lines containing only contact details are skipped.</p>
+            <input
+              id="resume"
+              name="resume"
+              type="file"
+              accept=".pdf,.txt,.md,.markdown,application/pdf,text/plain,text/markdown"
+              aria-describedby="resume-help"
+            />
           </ImportForm>
 
           <ImportForm action={importLinkedin} submit="Import LinkedIn export">
