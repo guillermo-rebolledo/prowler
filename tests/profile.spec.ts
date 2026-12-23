@@ -39,6 +39,8 @@ test("the job seeker imports, edits, and approves a Candidate Profile", async ({
 
   const resumeInput = page.getByLabel("Résumé");
   await page.keyboard.press("Tab");
+  await expect(page.getByRole("combobox", { name: "Theme" })).toBeFocused();
+  await page.keyboard.press("Tab");
   await expect(page.getByRole("link", { name: "Opportunities" })).toBeFocused();
   await page.keyboard.press("Tab");
   await page.keyboard.press("Tab");
