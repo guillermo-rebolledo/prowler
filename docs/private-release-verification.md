@@ -1,6 +1,12 @@
 # Private release verification
 
-## Production check, December 22, 2026
+## Production launch, December 23, 2026 UTC
+
+- Applied the Neon migrations and configured the OpenAI key as a sensitive production environment variable. The key had access to the configured model. Deployed the current app and confirmed that the home, profile, and settings pages redirect signed-out requests to Vercel Authentication.
+- Confirmed that the static `daily-scouting` schedule is active at 12:00 UTC and targets the `daily-scouting` queue. Invoked it at 00:31 UTC. Greenhouse succeeded with 21 postings, and Hacker News succeeded with 226.
+- The production database had no approved Candidate Profile or saved Search Preferences during the check. The matching ledger recorded zero calls and a $0 app estimate. The live fit assessment, manual rerun, Review Decisions, confirmed deduplication, and actual OpenAI spend still need verification after onboarding.
+
+## Initial production check, December 22, 2026
 
 | Check | Result |
 | --- | --- |
