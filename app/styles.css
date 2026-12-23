@@ -2,30 +2,62 @@
 @import "tw-animate-css";
 @import "shadcn/tailwind.css";
 
-@custom-variant dark (&:is(.dark *));
+@custom-variant dark {
+  &:where([data-theme="mocha"] *) {
+    @slot;
+  }
+  @media (prefers-color-scheme: dark) {
+    &:where([data-theme="system"] *) {
+      @slot;
+    }
+  }
+}
 
 :root {
   color-scheme: light;
   --feedback-ease: cubic-bezier(0.23, 1, 0.32, 1);
-  --background: #f6f5ef;
-  --foreground: #202823;
-  --card: #fffef9;
+  --background: light-dark(#f6f5ef, #1e1e2e);
+  --foreground: light-dark(#202823, #cdd6f4);
+  --card: light-dark(#fffef9, #181825);
   --card-foreground: var(--foreground);
   --popover: var(--card);
   --popover-foreground: var(--foreground);
-  --primary: #225741;
-  --primary-foreground: var(--card);
-  --secondary: #e8efe6;
+  --primary: light-dark(#225741, #cba6f7);
+  --primary-foreground: light-dark(#fffef9, #1e1e2e);
+  --secondary: light-dark(#e8efe6, #313244);
   --secondary-foreground: var(--primary);
-  --muted: #edf0e9;
-  --muted-foreground: #55635a;
+  --muted: light-dark(#edf0e9, #313244);
+  --muted-foreground: light-dark(#55635a, #a6adc8);
   --accent: var(--secondary);
   --accent-foreground: var(--primary);
-  --destructive: #922f29;
-  --border: #d8ddd4;
-  --input: #7c8b80;
+  --destructive: light-dark(#922f29, #f38ba8);
+  --border: light-dark(#d8ddd4, #45475a);
+  --input: light-dark(#7c8b80, #7f849c);
   --ring: var(--primary);
   --radius: 0.625rem;
+}
+
+:root[data-theme="system"] {
+  color-scheme: light dark;
+}
+
+:root[data-theme="mocha"] {
+  color-scheme: dark;
+}
+
+/* Catppuccin Latte, with darker mauve and red for UI text contrast. */
+:root[data-theme="latte"] {
+  --background: #e6e9ef;
+  --foreground: #4c4f69;
+  --card: #eff1f5;
+  --primary: #7526d1;
+  --primary-foreground: #eff1f5;
+  --secondary: #dce0e8;
+  --muted: #dce0e8;
+  --muted-foreground: #5c5f77;
+  --destructive: #b30d31;
+  --border: #bcc0cc;
+  --input: #7c7f93;
 }
 
 @theme inline {
