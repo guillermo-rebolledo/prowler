@@ -1,5 +1,9 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
+  "buildCommand": "npm run build && DATABASE_URL=\"${DATABASE_URL_UNPOOLED:?Configure a direct database URL for this environment}\" node scripts/migrate.mjs",
+  "git": {
+    "deploymentEnabled": { "**": false, "main": true }
+  },
   "functions": {
     "app/api/scout/scheduled/route.ts": {
       "experimentalTriggers": [{ "type": "queue/v2beta", "topic": "daily-scouting" }]
