@@ -26,8 +26,9 @@ export default async function RootLayout({ children }: { children: ReactNode }) 
               <ScanEye aria-hidden className="size-6 text-primary" />
               Prowler
             </span>
-            <ThemeSelect theme={theme} />
-            <Sections />
+            <Sections>
+              <ThemeSelect theme={theme} />
+            </Sections>
           </div>
         </header>
         {children}

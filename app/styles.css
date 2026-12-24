@@ -3,7 +3,7 @@
 @import "shadcn/tailwind.css";
 
 @custom-variant dark {
-  &:where([data-theme="mocha"] *) {
+  &:where(:is([data-theme="mocha"], [data-theme="standard-dark"]) *) {
     @slot;
   }
   @media (prefers-color-scheme: dark) {
@@ -41,8 +41,22 @@
   color-scheme: light dark;
 }
 
-:root[data-theme="mocha"] {
+:root:is([data-theme="mocha"], [data-theme="standard-dark"]) {
   color-scheme: dark;
+}
+
+:root:is([data-theme="standard-light"], [data-theme="standard-dark"]) {
+  --background: light-dark(#fafafa, #121212);
+  --foreground: light-dark(#171717, #fafafa);
+  --card: light-dark(#ffffff, #1a1a1a);
+  --primary: light-dark(#171717, #ededed);
+  --primary-foreground: light-dark(#ffffff, #171717);
+  --secondary: light-dark(#e8e8e8, #2b2b2b);
+  --muted: light-dark(#efefef, #2b2b2b);
+  --muted-foreground: light-dark(#525252, #b8b8b8);
+  --destructive: light-dark(#922f29, #ffa199);
+  --border: light-dark(#dedede, #454545);
+  --input: light-dark(#737373, #858585);
 }
 
 /* Catppuccin Latte, with darker mauve and red for UI text contrast. */
