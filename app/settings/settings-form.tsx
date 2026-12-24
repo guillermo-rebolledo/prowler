@@ -4,6 +4,7 @@ import { Check } from "lucide-react";
 import { useActionFeedback } from "../action-feedback";
 import { useState, useTransition, type ReactNode } from "react";
 import { Button } from "@/components/ui/button";
+import { Card, CardFooter } from "@/components/ui/card";
 import { cn } from "@/lib/utils";
 import { saveSettings } from "./actions";
 
@@ -15,7 +16,7 @@ export function SettingsForm({ children }: { children: ReactNode }) {
   // A form action would reset the fields, which discards the edits when validation fails.
   return (
     <form
-      className="flex min-w-0 flex-col gap-8"
+      className="max-w-4xl"
       onChange={() => setResult(null)}
       onSubmit={(event) => {
         event.preventDefault();
@@ -26,18 +27,20 @@ export function SettingsForm({ children }: { children: ReactNode }) {
         });
       }}
     >
-      {children}
-      <div>
-        <Button onClick={onClick} type="submit" disabled={pending}>{pending ? "Saving…" : "Save preferences"}</Button>
-        <p role="status" className={cn("not-empty:mt-2", result?.saved ? "text-muted-foreground" : "text-destructive")}>
-          {result?.saved && (
-            <span ref={target} className="mr-1 inline-block align-text-bottom text-primary">
-              <Check aria-hidden className="size-4" />
-            </span>
-          )}
-          {result?.message}
-        </p>
-      </div>
+      <Card className="gap-0 p-0">
+        {children}
+        <CardFooter className="flex-wrap gap-x-4 gap-y-2 sm:px-6">
+          <Button onClick={onClick} type="submit" disabled={pending}>{pending ? "Saving…" : "Save preferences"}</Button>
+          <p role="status" className={cn("empty:hidden", result?.saved ? "text-muted-foreground" : "text-destructive")}>
+            {result?.saved && (
+              <span ref={target} className="mr-1 inline-block align-text-bottom text-primary">
+                <Check aria-hidden className="size-4" />
+              </span>
+            )}
+            {result?.message}
+          </p>
+        </CardFooter>
+      </Card>
     </form>
   );
 }

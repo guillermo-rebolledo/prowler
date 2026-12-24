@@ -9,7 +9,7 @@ import { useActionFeedback } from "../action-feedback";
 import { AlertDescription } from "@/components/ui/alert";
 import { approve, removeAllFacts, removeFact, saveAllFacts, saveFact } from "./actions";
 
-export function FactForm({ id, fact, status }: Pick<ProfileFact, "id" | "fact" | "status">) {
+export function FactForm({ id, fact, status, children }: Pick<ProfileFact, "id" | "fact" | "status"> & { children: ReactNode }) {
   const [error, action] = useActionState(saveFact.bind(null, id), null);
   const errorId = useId();
 
@@ -29,11 +29,14 @@ export function FactForm({ id, fact, status }: Pick<ProfileFact, "id" | "fact" |
             data-fact-status={status}
           />
         </Field>
-        <div className="flex flex-wrap gap-2">
-          <Button type="submit" variant="outline" size="sm">Save fact</Button>
-          <Button type="submit" variant="outline" size="sm" formAction={removeFact.bind(null, id)}>
-            Remove fact
-          </Button>
+        <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-1">
+          <div className="min-w-0 flex-1 basis-40">{children}</div>
+          <div className="flex flex-wrap gap-1">
+            <Button type="submit" variant="secondary" size="sm" className="min-h-8 pointer-coarse:min-h-11">Save fact</Button>
+            <Button type="submit" variant="ghost" size="sm" className="min-h-8 pointer-coarse:min-h-11" formAction={removeFact.bind(null, id)}>
+              Remove fact
+            </Button>
+          </div>
         </div>
       </FieldGroup>
       <p id={errorId} role="status" className="text-sm text-destructive not-empty:mt-2">{error}</p>
@@ -70,7 +73,7 @@ export function FactEditor({ children }: { children: ReactNode }) {
     <>
       <div className="flex flex-wrap gap-2">
         <Button type="button" variant="outline" disabled={pending} onClick={saveAll}>Save all facts</Button>
-        <Button type="button" variant="outline" disabled={pending} onClick={removeAll}>Remove all facts</Button>
+        <Button type="button" variant="ghost" disabled={pending} onClick={removeAll}>Remove all facts</Button>
       </div>
       <div>
         <p className="text-sm text-muted-foreground not-empty:mb-5" role="status">{message}</p>

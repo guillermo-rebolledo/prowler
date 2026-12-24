@@ -26,12 +26,11 @@ export function Drawer({ closeUrl, returnFocusId, fallbackFocusId, title, subtit
         showCloseButton={false}
         finalFocus={() => document.getElementById(returnFocusId) ?? document.getElementById(fallbackFocusId)}
       >
-        <div className="flex shrink-0 items-center justify-between gap-4 border-b px-4 py-3 sm:px-6">
-          <span className="text-muted-foreground">Opportunity details</span>
-          <SheetClose render={<Button variant="ghost" />}><X aria-hidden />Close</SheetClose>
+        <div className="flex shrink-0 justify-end px-4 pt-3 sm:px-6">
+          <SheetClose render={<Button variant="ghost" />}><X aria-hidden data-icon="inline-start" />Close</SheetClose>
         </div>
         <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 pb-6 sm:px-6">
-          <SheetHeader className="gap-2 px-0 py-5">
+          <SheetHeader className="gap-2 px-0 pt-1 pb-5">
             <SheetTitle className="font-editorial text-3xl leading-tight font-normal wrap-anywhere sm:text-4xl">{title}</SheetTitle>
             <SheetDescription className="wrap-anywhere">{subtitle}</SheetDescription>
           </SheetHeader>
