@@ -44,3 +44,5 @@ Connect a Neon database and set the production `DATABASE_URL` for the app and `D
 Append each schema change as the next numbered SQL file in `db/`, wrapped in `BEGIN;` and `COMMIT;`. Keep the statements compatible with the previous app release, which can still serve requests during a build or after a rollback. Run `npm run db:migrate` against a local or disposable database using its direct connection as `DATABASE_URL`. The migration runner records each applied file and checks its checksum on subsequent runs. To roll back app code, promote the previous ready deployment. Apply any schema correction as a new migration.
 
 The daily Vercel Schedule publishes to the `daily-scouting` queue. If another Scouting Run is active, the queue retries delivery. Use **Run Schedule** on a preview with a disposable database to verify the hosted trigger before promoting it. [Vercel Schedules and Workflows](https://vercel.com/docs/schedules/workflows)
+
+See the [private release verification](docs/private-release-verification.md) for the production check and first-week measures.
