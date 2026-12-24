@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
+import type { ReactNode } from "react";
 
 const sections = [
   ["/", "Opportunities"],
@@ -9,10 +10,10 @@ const sections = [
   ["/settings", "Settings"],
 ] as const;
 
-export function Sections() {
+export function Sections({ children }: { children: ReactNode }) {
   const pathname = usePathname();
   return (
-    <nav aria-label="Sections" className="flex w-full justify-between gap-1 text-sm font-medium text-muted-foreground sm:w-auto">
+    <nav aria-label="Sections" className="flex w-full items-center justify-between gap-1 text-sm font-medium text-muted-foreground sm:w-auto sm:gap-2">
       {sections.map(([href, label]) => (
         <Link
           key={href}
@@ -23,6 +24,7 @@ export function Sections() {
           {label}
         </Link>
       ))}
+      {children}
     </nav>
   );
 }
