@@ -24,7 +24,7 @@ export function ImportForm({ action, submit, feedbackId, children }: {
     }}>
       <FieldGroup className="items-start gap-2">
         {children}
-        <Button type="submit" disabled={pending}>{pending ? "Importing…" : submit}</Button>
+        <Button type="submit" variant="outline" disabled={pending}>{pending ? "Importing…" : submit}</Button>
       </FieldGroup>
       <p
         id={feedbackId}

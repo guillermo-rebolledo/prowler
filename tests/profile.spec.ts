@@ -46,6 +46,9 @@ test("the job seeker imports, edits, and approves a Candidate Profile", async ({
   await page.keyboard.press("Tab");
   await expect(page.getByRole("button", { name: "Theme" })).toBeFocused();
   await page.keyboard.press("Tab");
+  await expect(page.getByRole("link", { name: "Import your background" })).toBeFocused();
+  await page.keyboard.press("Enter");
+  await page.keyboard.press("Tab");
   await expect(resumeInput).toBeFocused();
   await expect(resumeInput).toHaveAccessibleDescription(/Up to 512 KB/);
   await resumeInput.setInputFiles({

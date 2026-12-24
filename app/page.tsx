@@ -1,12 +1,12 @@
-import { Bookmark, ChevronRight, CircleSlash, Clock3, Inbox, ListFilter, Radar, Timer, X } from "lucide-react";
+import { Bookmark, ChevronDown, ChevronRight, CircleSlash, Clock3, Inbox, ListFilter, Timer, X } from "lucide-react";
 import Link from "next/link";
 import type { ReactNode } from "react";
 import { connection } from "next/server";
 import { z } from "zod";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { Empty, EmptyDescription } from "@/components/ui/empty";
+import { Card, CardContent, CardFooter, CardHeader, CardTitle } from "@/components/ui/card";
+import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty";
 import { cn } from "@/lib/utils";
 import { getFitAssessments, getMatchingContext, getOpportunity, getScoutingStatus, lastSuccessfulFetches, listOpportunities, listSourceResults, type ReviewDecision, type ScoutingSourceResult } from "../lib/db";
 import { matchingInput, type FitAssessment, type FitRating } from "../lib/fit";
@@ -29,10 +29,10 @@ const dateFormat = new Intl.DateTimeFormat("en", {
 
 const views = [
   { value: null, decision: null, icon: Inbox, label: "Review Inbox", href: "/", empty: "No strong or possible fits awaiting review." },
-  { value: "pending", decision: null, icon: Timer, label: "Awaiting assessment", href: "/?view=pending", empty: "No opportunities awaiting assessment." },
-  { value: "low", decision: null, icon: ListFilter, label: "Low fits", href: "/?view=low", empty: "No low fits awaiting review." },
   { value: "saved", decision: "saved", icon: Bookmark, label: "Saved", href: "/?view=saved", empty: "No saved opportunities yet." },
   { value: "later", decision: "later", icon: Clock3, label: "Later Queue", href: "/?view=later", empty: "No opportunities to review later." },
+  { value: "pending", decision: null, icon: Timer, label: "Awaiting assessment", href: "/?view=pending", empty: "No opportunities awaiting assessment." },
+  { value: "low", decision: null, icon: ListFilter, label: "Low fits", href: "/?view=low", empty: "No low fits awaiting review." },
   { value: "screened", decision: null, icon: CircleSlash, label: "Screened out", href: "/?view=screened", empty: "No opportunities conflict with your required criteria." },
 ] as const;
 
@@ -210,131 +210,144 @@ export default async function Home({ searchParams }: PageProps<"/">) {
     <>
       <Dashboard
         title="Opportunities"
-        actions={
-          <>
-            <ScoutForm active={activeRun} coolingDown={Boolean(cooldownUntil)} />
-            <p className="w-full text-xs text-muted-foreground empty:hidden sm:text-right" role="status">
-              {activeRun ? "Scouting is in progress." : cooldownUntil && (
-                <>Scout now available at <time dateTime={cooldownUntil.toISOString()}>{dateFormat.format(cooldownUntil)} UTC</time>.</>
-              )}
-            </p>
-          </>
-        }
+        intro="Review roles Prowler finds from your configured sources."
+        actions={<ScoutForm active={activeRun} coolingDown={Boolean(cooldownUntil)} />}
       >
-        <section aria-label="Opportunities" className="grid min-w-0 items-start gap-4 lg:grid-cols-[13rem_minmax(0,1fr)]">
-          <nav className="grid grid-cols-[minmax(0,0.85fr)_minmax(0,1.15fr)] gap-1 sm:grid-cols-3 md:grid-cols-2 lg:grid-cols-1" aria-label="Opportunity views">
-            {views.map(({ href, label, icon: Icon }) => {
-              const active = href === activeView.href;
-              return (
-                <Link
-                  key={href}
-                  href={href}
-                  id={active ? activeViewLinkId : undefined}
-                  aria-current={active ? "page" : undefined}
-                  className="flex min-h-11 items-center gap-2 rounded-lg px-2 text-[13px] font-medium text-muted-foreground hover:bg-foreground/5 aria-[current=page]:bg-secondary aria-[current=page]:font-semibold aria-[current=page]:text-primary sm:px-3 sm:text-sm"
-                >
-                  <Icon aria-hidden className="size-4 shrink-0 max-[365px]:hidden" />
-                  {label}
-                </Link>
-              );
-            })}
-          </nav>
+        <div className="grid min-w-0 items-start gap-6 lg:grid-cols-[minmax(0,1fr)_17rem]">
+          <section aria-label="Opportunities" className="min-w-0">
+            <nav className="mb-4 grid grid-cols-3 gap-1 sm:mb-5 sm:flex sm:flex-wrap" aria-label="Opportunity views">
+              {views.map(({ href, label, icon: Icon }) => {
+                const active = href === activeView.href;
+                return (
+                  <Link
+                    key={href}
+                    href={href}
+                    id={active ? activeViewLinkId : undefined}
+                    aria-current={active ? "page" : undefined}
+                    className="flex min-h-11 items-center justify-center gap-1.5 rounded-lg px-1.5 text-center text-[13px]/4 font-medium text-muted-foreground hover:bg-muted hover:text-foreground aria-[current=page]:bg-secondary aria-[current=page]:font-semibold aria-[current=page]:text-primary sm:px-2.5"
+                  >
+                    <Icon aria-hidden className="hidden size-3.5 shrink-0 min-[400px]:block" />
+                    {label}
+                  </Link>
+                );
+              })}
+            </nav>
 
-          <div className="min-w-0 rounded-xl bg-card ring-1 ring-foreground/10">
-            <div className="flex items-center justify-between gap-2 border-b px-5 py-4">
-              <p className="font-semibold">{activeView.label}</p>
-              <span className="text-sm tabular-nums text-muted-foreground">
-                {opportunities.length} {opportunities.length === 1 ? "role" : "roles"}
-              </span>
-            </div>
-            {opportunities.length === 0 ? (
-              <Empty className="min-h-52 gap-3">
-                <activeView.icon aria-hidden className="size-8 text-primary" strokeWidth={1.5} />
-                <EmptyDescription>{activeView.empty}</EmptyDescription>
-              </Empty>
-            ) : (
-              <ul role="list" className="divide-y">
-                {opportunities.map((item) => (
-                  <li key={item.id} className="relative flex items-center gap-3 px-5 py-4 last:rounded-b-xl hover:bg-muted/70 focus-within:bg-muted/70">
-                    <div className="min-w-0 flex-1">
-                      <h2 className="text-base/6 font-semibold wrap-anywhere">
-                        <Link
-                          id={opportunityLinkId(item.id)}
-                          className="after:absolute after:inset-0 focus-visible:outline-none focus-visible:after:outline-2 focus-visible:after:outline-ring"
-                          href={{ pathname: "/", query: { view: activeView.value ?? undefined, opportunity: item.id } }}
-                          scroll={false}
-                        >
-                          {item.title}
-                        </Link>
-                      </h2>
-                      <p className="mt-0.5 text-sm text-muted-foreground wrap-anywhere">
-                        {item.company_name}{item.location && ` · ${item.location}`}
-                      </p>
-                      <div className="mt-2 flex flex-wrap gap-1.5">
+            <Card className="gap-0 py-0">
+              <div className="flex items-center justify-between gap-3 border-b px-4 py-4 sm:px-5">
+                <h2 className="text-base font-semibold">{activeView.label}</h2>
+                <span className="shrink-0 text-sm tabular-nums text-muted-foreground">
+                  {opportunities.length} {opportunities.length === 1 ? "role" : "roles"}
+                </span>
+              </div>
+              {opportunities.length === 0 ? (
+                <Empty className="min-h-64">
+                  <EmptyMedia variant="icon"><activeView.icon aria-hidden /></EmptyMedia>
+                  <EmptyHeader>
+                    <EmptyTitle>{activeView.empty}</EmptyTitle>
+                    {activeView.value === null && context.approvedFacts.length === 0 && (
+                      <EmptyDescription>
+                        <Link href="/profile" className="font-medium text-primary">Approve your Candidate Profile</Link> to start getting fit assessments.
+                      </EmptyDescription>
+                    )}
+                  </EmptyHeader>
+                </Empty>
+              ) : (
+                <ul role="list" className="divide-y">
+                  {opportunities.map((item) => (
+                    <li key={item.id} className="relative grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-2 px-4 py-4 hover:bg-muted/70 focus-within:bg-muted/70 sm:flex sm:px-5">
+                      <div className="min-w-0 flex-1">
+                        <h3 className="text-base/6 font-semibold wrap-anywhere">
+                          <Link
+                            id={opportunityLinkId(item.id)}
+                            className="after:absolute after:inset-0 focus-visible:outline-none focus-visible:after:outline-2 focus-visible:after:outline-ring focus-visible:after:-outline-offset-2"
+                            href={{ pathname: "/", query: { view: activeView.value ?? undefined, opportunity: item.id } }}
+                            scroll={false}
+                          >
+                            {item.title}
+                          </Link>
+                        </h3>
+                        <p className="mt-0.5 text-sm text-muted-foreground wrap-anywhere">
+                          {item.company_name}{item.location && ` · ${item.location}`}
+                        </p>
+                      </div>
+                      <div className="flex flex-wrap gap-1.5 empty:hidden max-sm:col-span-2 sm:shrink-0 sm:justify-end">
                         {activeView.decision === null && <AssessmentBadge screenedOut={activeView.value === "screened"} rating={assessments.get(item.id)?.rating} />}
                         {(activeView.decision !== null || item.availability !== "open") && (
                           <AvailabilityBadge availability={item.availability} />
                         )}
                       </div>
-                    </div>
-                    <ChevronRight aria-hidden className="size-4 shrink-0 text-muted-foreground" />
-                  </li>
-                ))}
-              </ul>
-            )}
-          </div>
-        </section>
+                      <ChevronRight aria-hidden className="size-4 shrink-0 text-muted-foreground max-sm:col-start-2 max-sm:row-start-1" />
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </Card>
+          </section>
 
-        <aside aria-labelledby="scouting-title" className="min-w-0">
-          <Card>
-            <CardHeader>
-              <CardTitle><h2 id="scouting-title" className="flex items-center gap-2 font-semibold"><Radar aria-hidden className="size-5 text-primary" />Scouting</h2></CardTitle>
-              <CardDescription className="wrap-anywhere">
-                {board ? `Hacker News and Greenhouse · ${board.boardToken}` : "Hacker News"}
-              </CardDescription>
-            </CardHeader>
-            <CardContent className="flex flex-col gap-4">
-              <dl className="space-y-3 border-y py-4 text-sm">
-                {sources.map(({ label, source, boardToken }) => {
-                  const checkedAt = lastFetches.find((row) => row.source === source && row.board_token === boardToken)?.checked_at;
-                  return (
-                    <div key={source}>
-                      <dt className="font-medium">{label} last successful fetch</dt>
-                      <dd className="text-muted-foreground">
-                        {checkedAt ? <time dateTime={checkedAt.toISOString()}>{dateFormat.format(checkedAt)} UTC</time> : "No successful fetch yet."}
-                      </dd>
-                    </div>
-                  );
-                })}
-              </dl>
-              <section aria-labelledby="runs-title">
-                <h3 id="runs-title" className="font-semibold">Recent source results</h3>
-                <div aria-live="polite">
-                  {sourceResults.length === 0 ? (
-                    <p className="mt-2 text-muted-foreground">No scouting runs yet.</p>
-                  ) : (
-                    <ol role="list" className="mt-2 divide-y border-t">
-                      {sourceResults.map((run) => (
-                        <li key={run.id} className="flex flex-col gap-1 py-2 wrap-anywhere">
-                          <div className="flex flex-wrap justify-between gap-x-2 text-xs text-muted-foreground">
-                            <span>
-                              {run.source === "greenhouse" ? `Greenhouse · ${run.board_token}` : "Hacker News"}
-                              {run.trigger && ` · ${run.trigger === "scheduled" ? "Scheduled" : "Manual"}`}
-                            </span>
-                            <time dateTime={run.requested_at.toISOString()}>{dateFormat.format(run.requested_at)} UTC</time>
-                          </div>
-                          <p className={cn(run.status === "failed" && "text-destructive")}>{sourceOutcome(run)}</p>
-                        </li>
-                      ))}
-                    </ol>
-                  )}
-                </div>
-              </section>
-              <RefreshRuns active={activeRun} awaitingReassessment={awaitingReassessment}
-                cooldownUntil={cooldownUntil?.getTime()} />
-            </CardContent>
-          </Card>
-        </aside>
+          <aside aria-labelledby="scouting-title" className="min-w-0">
+            <Card>
+              <CardHeader>
+                <CardTitle><h2 id="scouting-title">Scouting activity</h2></CardTitle>
+                <p id="scouting-status" className="text-sm/5 text-muted-foreground" role="status">
+                  {activeRun ? "Scouting is in progress." : cooldownUntil ? (
+                    <>Scout now available at <time dateTime={cooldownUntil.toISOString()}>{dateFormat.format(cooldownUntil)} UTC</time>.</>
+                  ) : "Prowler checks your sources daily."}
+                </p>
+              </CardHeader>
+              <CardContent>
+                <p className="mb-2 text-xs font-medium text-muted-foreground">Last successful fetch</p>
+                <dl className="flex flex-col gap-2.5">
+                  {sources.map(({ label, source, boardToken }) => {
+                    const checkedAt = lastFetches.find((row) => row.source === source && row.board_token === boardToken)?.checked_at;
+                    return (
+                      <div key={source}>
+                        <dt className="font-medium wrap-anywhere">
+                          {label}
+                          <span className="sr-only"> last successful fetch</span>
+                        </dt>
+                        <dd className="text-xs/5 text-muted-foreground">
+                          {source === "greenhouse" && <span className="block">{boardToken}</span>}
+                          {checkedAt ? <time dateTime={checkedAt.toISOString()}>{dateFormat.format(checkedAt)} UTC</time> : "No successful fetch yet."}
+                        </dd>
+                      </div>
+                    );
+                  })}
+                </dl>
+              </CardContent>
+              <CardFooter className="block py-0">
+                {sourceResults.length === 0 ? (
+                  <p className="py-3 text-sm text-muted-foreground">No scouting runs yet.</p>
+                ) : (
+                  <details className="group/history">
+                    <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-2 font-medium">
+                      Recent source results
+                      <ChevronDown aria-hidden className="size-4 shrink-0 text-muted-foreground group-open/history:rotate-180" />
+                    </summary>
+                    <section aria-label="Recent source results" aria-live="polite">
+                      <ol role="list" className="divide-y border-t">
+                        {sourceResults.map((run) => (
+                          <li key={run.id} className="flex flex-col gap-1 py-2.5 wrap-anywhere">
+                            <div className="text-xs/5 text-muted-foreground">
+                              <p>
+                                {run.source === "greenhouse" ? `Greenhouse · ${run.board_token}` : "Hacker News"}
+                                {run.trigger && ` · ${run.trigger === "scheduled" ? "Scheduled" : "Manual"}`}
+                              </p>
+                              <time dateTime={run.requested_at.toISOString()}>{dateFormat.format(run.requested_at)} UTC</time>
+                            </div>
+                            <p className={cn(run.status === "failed" && "text-destructive")}>{sourceOutcome(run)}</p>
+                          </li>
+                        ))}
+                      </ol>
+                    </section>
+                  </details>
+                )}
+              </CardFooter>
+            </Card>
+            <RefreshRuns active={activeRun} awaitingReassessment={awaitingReassessment}
+              cooldownUntil={cooldownUntil?.getTime()} />
+          </aside>
+        </div>
       </Dashboard>
 
       {detail && (
@@ -385,13 +398,13 @@ export default async function Home({ searchParams }: PageProps<"/">) {
             )}
           </div>
           {detailAssessment && <FitEvidence assessment={detailAssessment} />}
-          <CriteriaEvidence results={criteriaResults} facts={detailAssessment?.facts ?? []} />
           <section className="mt-6 border-t pt-4" aria-labelledby="description-title">
             <h3 id="description-title" className="text-base font-semibold">Job description</h3>
             {detail.description_html
               ? <div className={cn(descriptionStyles.body, "overflow-x-auto")} dangerouslySetInnerHTML={{ __html: detail.description_html }} />
               : <p className="mt-2 text-muted-foreground">No description provided.</p>}
           </section>
+          <CriteriaEvidence results={criteriaResults} facts={detailAssessment?.facts ?? []} />
         </Drawer>
       )}
     </>

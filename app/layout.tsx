@@ -21,9 +21,11 @@ export default async function RootLayout({ children }: { children: ReactNode }) 
     <html lang="en" data-theme={theme}>
       <body className="font-sans">
         <header className="border-b bg-card">
-          <div className="mx-auto flex min-h-16 w-full max-w-6xl flex-wrap items-center justify-between gap-x-6 gap-y-2 px-4 py-2">
-            <span className="flex items-center gap-2 text-xl font-bold tracking-tight">
-              <ScanEye aria-hidden className="size-6 text-primary" />
+          <div className="mx-auto flex min-h-16 w-full max-w-6xl flex-wrap items-center gap-x-9 gap-y-1 px-4 pt-3 sm:px-8 sm:py-0">
+            <span className="flex items-center gap-2 text-lg font-semibold tracking-tight">
+              <span className="grid size-8 place-items-center rounded-lg bg-primary text-primary-foreground">
+                <ScanEye aria-hidden className="size-5" />
+              </span>
               Prowler
             </span>
             <Sections>

@@ -2,6 +2,13 @@ import { expect, test, type Page } from "@playwright/test";
 import { Client } from "pg";
 
 const scoutButton = (page: Page) => page.getByRole("button", { name: "Scout now" });
+const sourceResultsSummary = (page: Page) => page.locator("summary").filter({ hasText: "Recent source results" });
+
+async function openSourceResults(page: Page) {
+  const summary = sourceResultsSummary(page);
+  await summary.waitFor();
+  if ((await summary.locator("..").getAttribute("open")) === null) await summary.click();
+}
 
 async function expireCooldown(page: Page) {
   await expect(page.getByText("Scouting is in progress.")).toBeHidden({ timeout: 30_000 });
@@ -25,6 +32,7 @@ test("review decisions follow an Opportunity through a Greenhouse refresh", asyn
   const scout = async () => {
     await expireCooldown(page);
     await scoutButton.click();
+    await openSourceResults(page);
   };
   const greenhouseRuns = page.getByRole("region", { name: "Recent source results" }).getByRole("listitem").filter({ hasText: "Greenhouse" });
   const openOpportunity = (name: string) => page.getByRole("link", { name, exact: true }).click();
@@ -50,7 +58,9 @@ test("review decisions follow an Opportunity through a Greenhouse refresh", asyn
   await expect(page.getByText("Scout now available at")).toBeVisible();
 
   await page.reload();
-  await expect(page.getByText("Succeeded · 3 postings")).toBeVisible();
+  await expect(greenhouseRuns.first()).toBeHidden();
+  await sourceResultsSummary(page).press("Enter");
+  await expect(greenhouseRuns.getByText("Succeeded · 3 postings")).toBeVisible();
   await expect(page.getByText("Assessment pending", { exact: true })).toHaveCount(3);
 
   const product = page.getByRole("link", { name: "Product Engineer", exact: true });
@@ -167,6 +177,7 @@ test("review decisions follow an Opportunity through a Greenhouse refresh", asyn
   const otherTab = await context.newPage();
   await otherTab.goto("/?view=saved");
   await request.post("http://127.0.0.1:3147/stale");
+  await openSourceResults(page);
   const previous = await greenhouseRuns.count();
   try {
     await Promise.all([scoutButton.click(), otherTab.getByRole("button", { name: "Scout now" }).click()]);
@@ -297,9 +308,11 @@ test("matching ranks evidence-backed fits and reuses assessments until inputs ch
   const runs = page.getByRole("region", { name: "Recent source results" });
   const scout = async (count = 4) => {
     await expireCooldown(page);
+    if (await sourceResultsSummary(page).isVisible()) await openSourceResults(page);
     const latest = runs.getByRole("listitem").filter({ hasText: "Greenhouse" }).first();
     const previous = await latest.count() ? await latest.locator("time").getAttribute("datetime") : null;
     await page.getByRole("button", { name: "Scout now" }).click();
+    await openSourceResults(page);
     if (previous) await expect(latest.locator("time")).not.toHaveAttribute("datetime", previous);
     await expect(latest.getByText(`Succeeded · ${count} postings`, { exact: true })).toBeVisible({ timeout: 30_000 });
   };
@@ -333,7 +346,7 @@ test("matching ranks evidence-backed fits and reuses assessments until inputs ch
   await page.goto("/");
   await scout();
   const inbox = page.getByRole("region", { name: "Opportunities", exact: true });
-  await expect(inbox.getByRole("heading", { level: 2 })).toHaveText(["Zeta Engineer", "Alpha Engineer"]);
+  await expect(inbox.getByRole("heading", { level: 3 })).toHaveText(["Zeta Engineer", "Alpha Engineer"]);
   await expect(inbox.getByText("Strong fit", { exact: true })).toBeVisible();
   await expect(inbox.getByText("Possible fit", { exact: true })).toBeVisible();
   const firstCalls = await calls();
@@ -381,7 +394,7 @@ test("matching ranks evidence-backed fits and reuses assessments until inputs ch
   await scout(6);
   expect(await calls()).toHaveLength(11);
   await view("Awaiting assessment").click();
-  await expect(inbox.getByRole("heading", { level: 2 })).toHaveText(["Gamma Engineer", "Omega Engineer"]);
+  await expect(inbox.getByRole("heading", { level: 3 })).toHaveText(["Gamma Engineer", "Omega Engineer"]);
   await expect(inbox.getByText("Assessment pending", { exact: true })).toHaveCount(2);
   await scout(6);
   expect(await calls()).toHaveLength(11);
@@ -420,9 +433,11 @@ test("scouts top-level hiring roles and keeps reviews when employer listings arr
   const scout = async (state: string, outcome: string, employerOutcome: string) => {
     await expireCooldown(page);
     expect((await request.post(`${source}/${state}`)).ok()).toBe(true);
+    if (await sourceResultsSummary(page).isVisible()) await openSourceResults(page);
     const previous = await hackerNews.count() ? await hackerNews.locator("time").getAttribute("datetime") : null;
     const button = page.getByRole("button", { name: "Scout now" });
     await button.click();
+    await openSourceResults(page);
     await expect(hackerNews.locator("time")).not.toHaveAttribute("datetime", previous ?? "");
     await expect(hackerNews.getByText(outcome, { exact: true })).toBeVisible({ timeout: 25_000 });
     await expect(greenhouse.getByText(employerOutcome, { exact: true })).toBeVisible({ timeout: 25_000 });
@@ -535,6 +550,7 @@ test("scheduled delivery can run during manual cooldown and retries only the fai
   expect((await deliver()).ok()).toBe(true);
   await expect.poll(async () => (await attempts()).greenhouseAttempts.length).toBe(1);
   await page.reload();
+  await openSourceResults(page);
   await expect(scheduled.filter({ hasText: "Hacker News" }).getByText("Succeeded · 0 postings")).toBeVisible();
   await expect(scheduled.filter({ hasText: "Greenhouse" }).getByText("Scouting…")).toBeVisible();
   await expect(scoutButton(page)).toBeDisabled();
@@ -551,6 +567,7 @@ test("scheduled delivery can run during manual cooldown and retries only the fai
 
   expect((await deliver()).ok()).toBe(true);
   await page.reload();
+  await openSourceResults(page);
   await expect(scheduled).toHaveCount(2);
   expect(await attempts()).toEqual(result);
 });

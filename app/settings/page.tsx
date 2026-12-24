@@ -1,6 +1,5 @@
 import { connection } from "next/server";
 import type { ReactNode } from "react";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Field, FieldDescription, FieldGroup, FieldLabel, FieldLegend, FieldSet } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
@@ -21,9 +20,9 @@ function Choices({ type, name, options, selected }: {
   selected: readonly string[];
 }) {
   return (
-    <div className="flex flex-wrap gap-x-5 gap-y-2">
+    <div className="flex flex-wrap gap-x-4 gap-y-1">
       {Object.entries(options).map(([value, label]) => (
-        <FieldLabel key={value} className="items-center">
+        <FieldLabel key={value} className="min-h-8 cursor-pointer items-center pointer-coarse:min-h-11">
           <input type={type} name={name} value={value} defaultChecked={selected.includes(value)} className={choiceClass} />
           {label}
         </FieldLabel>
@@ -38,15 +37,20 @@ function CriterionFields({ criterion, importance = "preferred", children }: {
   children: ReactNode;
 }) {
   return (
-    <FieldSet className="min-w-0 border-t pt-5">
-      <FieldLegend className="float-left mb-0 text-lg font-semibold">{criterionLabels[criterion]}</FieldLegend>
-      {children}
-      <Choices
-        type="radio"
-        name={`${criterion}-importance`}
-        options={{ required: "Required", preferred: "Preferred" }}
-        selected={[importance]}
-      />
+    <FieldSet className="min-w-0 gap-3 border-t px-4 py-5 sm:px-6">
+      <FieldLegend className="float-left mb-0 font-semibold">{criterionLabels[criterion]}</FieldLegend>
+      <FieldGroup className="clear-both gap-3 sm:grid sm:grid-cols-[minmax(0,1fr)_12.5rem] sm:items-start sm:gap-6">
+        <div className="min-w-0">{children}</div>
+        <FieldSet className="min-w-0 gap-0">
+          <FieldLegend variant="label" className="mb-0 text-muted-foreground">Importance</FieldLegend>
+          <Choices
+            type="radio"
+            name={`${criterion}-importance`}
+            options={{ required: "Required", preferred: "Preferred" }}
+            selected={[importance]}
+          />
+        </FieldSet>
+      </FieldGroup>
     </FieldSet>
   );
 }
@@ -56,8 +60,16 @@ export default async function Settings() {
   const { role, seniority, compensation, location, arrangement } = await getPreferences();
 
   return (
-    <Dashboard title="Settings" intro="Set your Search Preferences. Leave a criterion blank to skip it.">
+    <Dashboard title="Settings" intro="Tell Prowler what matters in your next role. Leave a criterion blank to skip it.">
       <SettingsForm>
+        <div className="px-4 py-5 sm:px-6">
+          <h2 className="text-lg font-semibold">Search Preferences</h2>
+          <p className="mt-1 max-w-prose text-sm/6 text-muted-foreground">
+            A conflict with a <strong className="font-medium text-foreground">Required</strong> criterion
+            moves the role to Screened out. <strong className="font-medium text-foreground">Preferred</strong> criteria
+            help assess fit. Missing information is marked Unresolved.
+          </p>
+        </div>
         <CriterionFields criterion="role" importance={role?.importance}>
           <Field>
             <FieldLabel htmlFor="role">Target roles</FieldLabel>
@@ -71,8 +83,8 @@ export default async function Settings() {
         </CriterionFields>
 
         <CriterionFields criterion="compensation" importance={compensation?.importance}>
-          <FieldGroup className="flex-row flex-wrap gap-3">
-            <Field className="w-56">
+          <FieldGroup className="grid grid-cols-[minmax(0,1fr)_6rem] items-end gap-3">
+            <Field>
               <FieldLabel htmlFor="compensation">Minimum annual base pay</FieldLabel>
               <Input
                 id="compensation"
@@ -85,7 +97,7 @@ export default async function Settings() {
                 defaultValue={compensation?.value.minimum}
               />
             </Field>
-            <Field className="w-28">
+            <Field>
               <FieldLabel htmlFor="currency">Currency</FieldLabel>
               <select id="currency" name="currency" defaultValue={compensation?.value.currency ?? "USD"} className={selectClass}>
                 {currencies.map((currency) => <option key={currency}>{currency}</option>)}
@@ -108,19 +120,6 @@ export default async function Settings() {
           <Choices type="checkbox" name="arrangement" options={arrangementLabels} selected={arrangement?.value ?? []} />
         </CriterionFields>
       </SettingsForm>
-
-      <aside aria-labelledby="importance-title" className="min-w-0">
-        <Card>
-          <CardHeader>
-            <CardTitle><h2 id="importance-title">Required or Preferred</h2></CardTitle>
-          </CardHeader>
-          <CardContent className="flex flex-col gap-3">
-            <p>A confirmed conflict with a <strong>Required</strong> criterion moves the Opportunity to Screened out.</p>
-            <p>A <strong>Preferred</strong> criterion never removes an Opportunity.</p>
-            <p>When a posting is unclear, the criterion is marked Unresolved and the Opportunity stays in your inbox.</p>
-          </CardContent>
-        </Card>
-      </aside>
     </Dashboard>
   );
 }
