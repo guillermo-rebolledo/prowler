@@ -2,7 +2,7 @@ import { decodeHTML } from "entities";
 import { RetryableError } from "workflow";
 import sanitizeHtml from "sanitize-html";
 import { z } from "zod";
-import { employerListingUrl, type SourcePosting } from "./posting";
+import { employerBoardHost, employerListingUrl, type SourcePosting } from "./posting";
 import { fetchSource, sourceJson } from "./source-fetch";
 
 export const hiringAccount = "whoishiring";
@@ -132,7 +132,8 @@ function splitTitles(html: string) {
 function isGeneralApplication(url: string) {
   const { pathname, hostname, hash, search } = new URL(url);
   return !hash && !search && (/^\/(?:careers|jobs)\/?$/i.test(pathname)
-    || (/^(?:jobs\.(?:ashbyhq|lever)\.com|(?:job-boards|boards)\.greenhouse\.io)$/.test(hostname) && /^\/[^/]+\/?$/.test(pathname)));
+    || (employerBoardHost.test(hostname)
+      && /^\/[^/]+\/?$/.test(pathname)));
 }
 
 function roleListingLinks(html: string, title: string) {

@@ -1,6 +1,7 @@
 import { Pool, type PoolClient } from "pg";
 import { getRun } from "workflow/api";
 import { WorkflowRunNotFoundError } from "workflow/errors";
+import type { sourceLabels } from "./employer-boards";
 import type { FitAssessment, MatchingContext } from "./fit";
 import { employerListingUrl, greenhouseListingUrl, type SourceOutcome, type SourcePosting } from "./posting";
 import { searchPreferences, type SearchPreferences } from "./preferences";
@@ -21,7 +22,7 @@ function database() {
   });
 }
 
-export type ScoutingSource = "greenhouse" | "hacker-news";
+export type ScoutingSource = keyof typeof sourceLabels;
 
 export type ScoutingSourceResult = {
   source: ScoutingSource;
@@ -141,7 +142,7 @@ export async function listSourceResults() {
        recent.requested_at, assessment_pending, CASE WHEN execution.id IS NULL THEN NULL
          WHEN execution.schedule_execution_id IS NULL THEN 'manual' ELSE 'scheduled' END AS trigger
      FROM (
-       SELECT *, row_number() OVER (PARTITION BY source ORDER BY requested_at DESC, id DESC) AS rank
+       SELECT *, row_number() OVER (PARTITION BY source, board_token ORDER BY requested_at DESC, id DESC) AS rank
        FROM scouting_runs
      ) recent LEFT JOIN scouting_executions execution ON execution.id = recent.execution_id
      WHERE rank <= 10 ORDER BY recent.requested_at DESC, recent.id DESC`,
@@ -153,7 +154,7 @@ export async function listSourceResults() {
 // Prefer the employer listing when multiple sources describe the same Opportunity.
 const primaryPosting = `JOIN LATERAL (
   SELECT * FROM job_postings WHERE opportunity_id = o.id
-  ORDER BY (source = 'greenhouse') DESC, first_seen_at, id LIMIT 1
+  ORDER BY (source <> 'hacker-news') DESC, first_seen_at, id LIMIT 1
 ) p ON true`;
 
 const opportunityColumns = `o.id, p.title, p.location, p.company_name, p.company_website,
@@ -491,19 +492,19 @@ export async function finishScoutingRun(id: string, source: ScoutingSource, boar
           await upsertPostings(client, source, boardToken, postings);
           await groupEmployerListings(client);
         }
-        if (source === "greenhouse" && postings) {
+        if (source !== "hacker-news" && postings) {
           await client.query(
             `UPDATE job_postings
              SET availability = CASE WHEN source_posting_id = ANY($2::text[]) THEN 'open' ELSE 'closed' END
-             WHERE source = 'greenhouse' AND source_board = $1
+             WHERE source = $3 AND source_board = $1
                AND availability <> CASE WHEN source_posting_id = ANY($2::text[]) THEN 'open' ELSE 'closed' END`,
-            [boardToken, postings.map(({ source_posting_id }) => source_posting_id)],
+            [boardToken, postings.map(({ source_posting_id }) => source_posting_id), source],
           );
-        } else if (source === "greenhouse") {
+        } else if (source !== "hacker-news") {
           await client.query(
             `UPDATE job_postings SET availability = 'needs_verification'
-             WHERE source = 'greenhouse' AND source_board = $1 AND availability = 'open'`,
-            [boardToken],
+             WHERE source = $2 AND source_board = $1 AND availability = 'open'`,
+            [boardToken, source],
           );
         }
       }
@@ -593,12 +594,13 @@ async function upsertPostings(client: PoolClient, source: ScoutingSource, boardT
 
 async function groupEmployerListings(client: PoolClient) {
   const { rows: employerPostings } = await client.query<{
-    opportunity_id: string; source_url: string; source_board: string; source_posting_id: string;
-  }>("SELECT opportunity_id, source_url, source_board, source_posting_id FROM job_postings WHERE source = 'greenhouse'");
-  const listings = employerPostings.flatMap((posting) => [
-    { url: employerListingUrl(posting.source_url), opportunity_id: posting.opportunity_id },
-    { url: greenhouseListingUrl(posting.source_board, posting.source_posting_id), opportunity_id: posting.opportunity_id },
-  ]);
+    opportunity_id: string; source: ScoutingSource; source_url: string; source_board: string; source_posting_id: string;
+  }>("SELECT opportunity_id, source, source_url, source_board, source_posting_id FROM job_postings WHERE source <> 'hacker-news'");
+  const listings = employerPostings.flatMap(({ opportunity_id, source, source_url, source_board, source_posting_id }) => {
+    const urls = [employerListingUrl(source_url)];
+    if (source === "greenhouse") urls.push(greenhouseListingUrl(source_board, source_posting_id));
+    return urls.map((url) => ({ url, opportunity_id }));
+  });
   const { rows: groups } = await client.query<{ employer_id: string; hacker_news_ids: string[]; keep_id: string }>(
     `WITH verified AS (
        SELECT url, min(opportunity_id::text)::uuid AS opportunity_id
@@ -609,9 +611,10 @@ async function groupEmployerListings(client: PoolClient) {
        FROM verified v
        JOIN job_postings hn ON hn.employer_listing_urls @> ARRAY[v.url] AND hn.source = 'hacker-news'
        WHERE NOT EXISTS (
-         SELECT 1 FROM job_postings p WHERE p.opportunity_id = hn.opportunity_id AND p.source = 'greenhouse'
+         SELECT 1 FROM job_postings p WHERE p.opportunity_id = hn.opportunity_id AND p.source <> 'hacker-news'
        )
        GROUP BY hn.opportunity_id HAVING count(DISTINCT v.opportunity_id) = 1
+         AND count(DISTINCT v.url) = max(cardinality(hn.employer_listing_urls))
      )
      SELECT m.employer_id, array_agg(DISTINCT m.hacker_news_id) AS hacker_news_ids,
        (array_agg(p.opportunity_id ORDER BY p.first_seen_at, p.opportunity_id))[1] AS keep_id

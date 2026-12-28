@@ -1,7 +1,6 @@
 import { decodeHTML } from "entities";
-import sanitizeHtml from "sanitize-html";
 import { z } from "zod";
-import type { SourceOutcome, SourcePosting } from "./posting";
+import { sanitizeDescription, type SourceOutcome, type SourcePosting } from "./posting";
 import { fetchSource, sourceJson } from "./source-fetch";
 
 const httpUrl = z.url({ protocol: /^https?$/, normalize: true });
@@ -67,12 +66,7 @@ export async function fetchGreenhouse(board: GreenhouseBoard): Promise<SourceOut
         source_updated_at: job.updated_at ?? null,
         title: job.title,
         location: job.location?.name || null,
-        description_html: sanitizeHtml(/<[a-z][^>]*>/i.test(content) ? content : decodeHTML(content), {
-          allowedTags: ["h2", "h3", "h4", "h5", "p", "div", "br", "strong", "b", "em", "i", "ul", "ol", "li", "blockquote", "table", "thead", "tbody", "tr", "th", "td", "a"],
-          allowedAttributes: { a: ["href"] },
-          allowedSchemes: ["http", "https", "mailto"],
-          allowProtocolRelative: false,
-        }),
+        description_html: sanitizeDescription(/<[a-z][^>]*>/i.test(content) ? content : decodeHTML(content)),
         company_name: organization.data.name,
         company_website: board.companyWebsite,
       };

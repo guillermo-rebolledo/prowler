@@ -65,6 +65,32 @@ function readSentences(html: string) {
     .filter(Boolean);
 }
 
+const sponsorship = String.raw`\b(?:(?:work(?:ing)?|employment|skilled worker)\s+)?(?:visas?|work permits?|h[\s-]?1b|immigration)\s+sponsorship\b`;
+const offered = new RegExp(
+  String.raw`${sponsorship}\s*(?:(?:is|will be|can be)\s+|:\s*)?(?:available|offered|provided|supported|yes)\b` +
+  String.raw`|\b(?:we\s+(?:(?:do|can|will|also)\s+)?|this (?:role|position)\s+)(?:offer|offers|provide|provides|support|supports)\s+${sponsorship}` +
+  String.raw`|\bwe\s+(?:(?:do|can|will|also)\s+)?sponsor\s+(?:(?:your|an?|the)\s+)?(?:(?:work(?:ing)?|employment|skilled worker)\s+)?(?:visas?|work permits?|h[\s-]?1b(?:\s+visas?)?)\b` +
+  String.raw`|^\W*(?:visa(?: sponsorship)?|h[\s-]?1b)\s*[:—–-]\s*yes\b`,
+  "i",
+);
+const uncertainSponsorship = /\b(?:no|not|never|cannot|without|unavailable|unable|ineligible|only|may|might|potentially|whether|case[- ]by[- ]case|subject to)\b|n['’]t\b/i;
+const otherRoles = /^\W*if\b|\bfor\s+[^,;.!?]*\b(?:roles|positions)\b/i;
+const visaTerms = /\b(?:visas?|work permits?|h[\s-]?1b|immigration|sponsorship)\b/i;
+const barsSponsorship = new RegExp(
+  String.raw`\b(?:without|no)\s+(?:(?:employer|work(?: visa)?|visa|immigration|h[\s-]?1b)\s+)?sponsorship\b` +
+  String.raw`|\b(?:not|never|cannot|won['’]t|don['’]t|unable to)\s+(?:(?:currently|typically|be able to)\s+)?(?:sponsor\b|(?:offer|provide|support)\s+(?:any\s+)?${sponsorship})` +
+  String.raw`|\bsponsorship\s*(?:(?:is|will be)\s+|:\s*)?(?:not|unavailable|no)\b`,
+  "i",
+);
+
+export function visaSponsorshipEvidence(html: string) {
+  const statements = readSentences(html).filter((sentence) => visaTerms.test(sentence));
+  if (statements.some((sentence) => barsSponsorship.test(sentence) && !sentence.endsWith("?"))) return undefined;
+  // shortcut: affirmative phrase matching favors precision, expand as real postings reveal missing wording.
+  return statements.find((sentence) => offered.test(sentence)
+    && !uncertainSponsorship.test(sentence) && !otherRoles.test(sentence) && !sentence.endsWith("?"));
+}
+
 function shorten(text: string) {
   return text.length > 240 ? `${text.slice(0, 239)}…` : text;
 }
