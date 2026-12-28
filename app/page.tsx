@@ -29,12 +29,12 @@ const dateFormat = new Intl.DateTimeFormat("en", {
 });
 
 const views = [
-  { value: null, decision: null, icon: Inbox, label: "Review Inbox", href: "/", empty: "No strong or possible fits awaiting review." },
-  { value: "saved", decision: "saved", icon: Bookmark, label: "Saved", href: "/?view=saved", empty: "No saved opportunities yet." },
-  { value: "later", decision: "later", icon: Clock3, label: "Later Queue", href: "/?view=later", empty: "No opportunities to review later." },
-  { value: "pending", decision: null, icon: Timer, label: "Awaiting assessment", href: "/?view=pending", empty: "No opportunities awaiting assessment." },
-  { value: "low", decision: null, icon: ListFilter, label: "Low fits", href: "/?view=low", empty: "No low fits awaiting review." },
-  { value: "screened", decision: null, icon: CircleSlash, label: "Screened out", href: "/?view=screened", empty: "No opportunities conflict with your required criteria." },
+  { value: null, decision: null, icon: Inbox, label: "Review Inbox", empty: "No strong or possible fits awaiting review." },
+  { value: "saved", decision: "saved", icon: Bookmark, label: "Saved", empty: "No saved opportunities yet." },
+  { value: "later", decision: "later", icon: Clock3, label: "Later Queue", empty: "No opportunities to review later." },
+  { value: "pending", decision: null, icon: Timer, label: "Awaiting assessment", empty: "No opportunities awaiting assessment." },
+  { value: "low", decision: null, icon: ListFilter, label: "Low fits", empty: "No low fits awaiting review." },
+  { value: "screened", decision: null, icon: CircleSlash, label: "Screened out", empty: "No opportunities conflict with your required criteria." },
 ] as const;
 
 const reviewDecisions = {
@@ -164,12 +164,15 @@ export default async function Home({ searchParams }: PageProps<"/">) {
   const { view, opportunity, visa } = await searchParams;
   const activeView = views.find(({ value }) => value === view) ?? views[0];
   const sponsorshipOnly = visa === "sponsored";
-  const shareableVisa = sponsorshipOnly ? visa : undefined;
-  const closeUrl = sponsorshipOnly
-    ? `${activeView.href}${activeView.value ? "&" : "?"}visa=sponsored`
-    : activeView.href;
+  const opportunityUrl = (view: string | null, visaOnly: boolean, id?: string) => {
+    const params = new URLSearchParams();
+    if (view) params.set("view", view);
+    if (visaOnly) params.set("visa", "sponsored");
+    if (id) params.set("opportunity", id);
+    return params.size ? `/?${params}` : "/";
+  };
   const selected = z.uuid().safeParse(opportunity);
-  const sources = configuredScoutingSources();
+  const { sources, warnings } = configuredScoutingSources();
 
   // A terminal run must be followed by reads that can see its committed posting changes.
   const { active: activeRun, cooldownUntil } = await getScoutingStatus();
@@ -223,12 +226,12 @@ export default async function Home({ searchParams }: PageProps<"/">) {
         <div className="grid min-w-0 items-start gap-6 lg:grid-cols-[minmax(0,1fr)_17rem]">
           <section aria-label="Opportunities" className="min-w-0">
             <nav className="mb-4 grid grid-cols-3 gap-1 sm:mb-5 sm:flex sm:flex-wrap" aria-label="Opportunity views">
-              {views.map(({ href, label, icon: Icon }) => {
-                const active = href === activeView.href;
+              {views.map(({ value, label, icon: Icon }) => {
+                const active = value === activeView.value;
                 return (
                   <Link
-                    key={href}
-                    href={sponsorshipOnly ? `${href}${href === "/" ? "?" : "&"}visa=sponsored` : href}
+                    key={label}
+                    href={opportunityUrl(value, sponsorshipOnly)}
                     id={active ? activeViewLinkId : undefined}
                     aria-current={active ? "page" : undefined}
                     className="flex min-h-11 items-center justify-center gap-1.5 rounded-lg px-1.5 text-center text-[13px]/4 font-medium text-muted-foreground hover:bg-muted hover:text-foreground aria-[current=page]:bg-secondary aria-[current=page]:font-semibold aria-[current=page]:text-primary sm:px-2.5"
@@ -247,7 +250,7 @@ export default async function Home({ searchParams }: PageProps<"/">) {
                   {opportunities.length} {opportunities.length === 1 ? "role" : "roles"}
                 </span>
                 <Link
-                  href={{ pathname: "/", query: { view: activeView.value ?? undefined, visa: sponsorshipOnly ? undefined : "sponsored" } }}
+                  href={opportunityUrl(activeView.value, !sponsorshipOnly)}
                   scroll={false}
                   className={buttonVariants({ variant: sponsorshipOnly ? "secondary" : "outline" })}
                   aria-label={sponsorshipOnly ? "Visa sponsorship only, clear visa sponsorship filter" : undefined}
@@ -277,7 +280,7 @@ export default async function Home({ searchParams }: PageProps<"/">) {
                           <Link
                             id={opportunityLinkId(item.id)}
                             className="after:absolute after:inset-0 focus-visible:outline-none focus-visible:after:outline-2 focus-visible:after:outline-ring focus-visible:after:-outline-offset-2"
-                            href={{ pathname: "/", query: { view: activeView.value ?? undefined, visa: shareableVisa, opportunity: item.id } }}
+                            href={opportunityUrl(activeView.value, sponsorshipOnly, item.id)}
                             scroll={false}
                           >
                             {item.title}
@@ -312,6 +315,9 @@ export default async function Home({ searchParams }: PageProps<"/">) {
                 </p>
               </CardHeader>
               <CardContent>
+                {warnings.map((warning) => (
+                  <p key={warning} className="mb-2 text-sm text-destructive">{warning}</p>
+                ))}
                 <p className="mb-2 text-xs font-medium text-muted-foreground">Last successful fetch</p>
                 <dl className="flex flex-col gap-2.5">
                   {sources.map(({ label, source, boardToken }) => {
@@ -370,7 +376,7 @@ export default async function Home({ searchParams }: PageProps<"/">) {
       {detail && (
         <Drawer
           key={detail.id}
-          closeUrl={closeUrl}
+          closeUrl={opportunityUrl(activeView.value, sponsorshipOnly)}
           returnFocusId={opportunityLinkId(detail.id)}
           fallbackFocusId={activeViewLinkId}
           footer={

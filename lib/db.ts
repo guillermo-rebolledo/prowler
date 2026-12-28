@@ -614,6 +614,7 @@ async function groupEmployerListings(client: PoolClient) {
          SELECT 1 FROM job_postings p WHERE p.opportunity_id = hn.opportunity_id AND p.source <> 'hacker-news'
        )
        GROUP BY hn.opportunity_id HAVING count(DISTINCT v.opportunity_id) = 1
+         AND count(DISTINCT v.url) = max(cardinality(hn.employer_listing_urls))
      )
      SELECT m.employer_id, array_agg(DISTINCT m.hacker_news_id) AS hacker_news_ids,
        (array_agg(p.opportunity_id ORDER BY p.first_seen_at, p.opportunity_id))[1] AS keep_id

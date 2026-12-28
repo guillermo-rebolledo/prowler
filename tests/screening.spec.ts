@@ -17,6 +17,7 @@ test("visa evidence requires an affirmative statement in the posting", () => {
     "H-1B sponsorship is available for this position.",
     "VISA: YES",
     "We can sponsor work visas.",
+    "We will sponsor your work visa for this position.",
   ]) {
     expect(visaSponsorshipEvidence(`<p>${sentence}</p>`)).toBe(sentence);
   }
@@ -26,6 +27,8 @@ test("visa evidence requires an affirmative statement in the posting", () => {
     "Will we offer visa sponsorship?",
     "Ask the recruiter whether visa sponsorship is available.",
     "We offer visa sponsorship for select positions.",
+    "We offer visa sponsorship for our UK roles. This position is based in the US.",
+    "If visa sponsorship is available, HR will contact you.",
     "We may offer visa sponsorship on a case-by-case basis.",
     "Visa sponsorship is not available.",
     "We do not offer visa sponsorship.",
@@ -34,6 +37,9 @@ test("visa evidence requires an affirmative statement in the posting", () => {
   ]) {
     expect(visaSponsorshipEvidence(`<p>${sentence}</p>`)).toBeUndefined();
   }
+  expect(visaSponsorshipEvidence(
+    "<p>Visa sponsorship is available for this role.</p><p>We do not provide relocation or immigration legal advice.</p>",
+  )).toBe("Visa sponsorship is available for this role.");
 });
 
 test("location conflicts need an explicit country restriction", () => {

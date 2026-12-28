@@ -17,8 +17,12 @@ export async function scout(id: string, targets: ScoutTarget[]) {
   if (!(await claimExecution(id, getWorkflowMetadata().workflowRunId))) return;
 
   try {
-    const results = await Promise.allSettled(targets.map(scoutSource));
-    const failed = results.find((result) => result.status === "rejected");
+    const parallelSources = 4;
+    let failed: PromiseRejectedResult | undefined;
+    for (let offset = 0; offset < targets.length; offset += parallelSources) {
+      const results = await Promise.allSettled(targets.slice(offset, offset + parallelSources).map(scoutSource));
+      failed ??= results.find((result) => result.status === "rejected");
+    }
     if (failed) throw failed.reason;
   } finally {
     await completeExecution(id);

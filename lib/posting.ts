@@ -14,6 +14,8 @@ export type SourcePosting = {
 
 export type SourceOutcome = { checkedAt: string } & ({ postings: SourcePosting[] } | { failure: string });
 
+export const employerBoardHost = /^(?:(?:job-boards|boards)\.(?:eu\.)?greenhouse\.io|jobs\.(?:(?:eu\.)?lever\.co|ashbyhq\.com))$/;
+
 export function sanitizeDescription(html: string) {
   return sanitizeHtml(html, {
     allowedTags: ["h2", "h3", "h4", "h5", "p", "div", "br", "strong", "b", "em", "i", "ul", "ol", "li", "blockquote", "table", "thead", "tbody", "tr", "th", "td", "a"],
@@ -30,9 +32,8 @@ export function employerListingUrl(value: string) {
   if (greenhouse && job && !url.port) {
     return greenhouseListingUrl(job[1], job[2], greenhouse[1]);
   }
-  const hostedBoard = /^jobs\.(?:(?:eu\.)?lever\.co|ashbyhq\.com)$/.test(url.hostname);
   const hostedJob = /^\/([a-z\d_-]+\/[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12})(?:\/(?:apply|application))?\/?$/i.exec(url.pathname);
-  if (hostedBoard && hostedJob && !url.port) {
+  if (!greenhouse && employerBoardHost.test(url.hostname) && hostedJob && !url.port) {
     return `https://${url.hostname}/${hostedJob[1]}`;
   }
 

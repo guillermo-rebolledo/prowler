@@ -17,22 +17,25 @@ const boardNames = z.record(z.string(), z.string().trim().min(1));
 const listingUrl = z.url({ protocol: /^https?$/, normalize: true });
 
 export function configuredEmployerBoards(source: EmployerBoardSource, setting: string | undefined) {
-  if (!setting?.trim()) return [];
+  if (!setting?.trim()) return { boards: [] };
   const variable = source === "lever" ? "LEVER_BOARDS" : "ASHBY_BOARDS";
   let value: unknown;
   try {
     value = JSON.parse(setting);
   } catch {
-    throw new Error(`${variable} must be a JSON object mapping board slugs to employer names.`);
+    return { boards: [], warning: `${variable} must be a JSON object mapping board slugs to employer names.` };
   }
   const parsed = boardNames.safeParse(value);
-  if (!parsed.success) throw new Error(`${variable} must map board slugs to employer names.`);
+  if (!parsed.success) return { boards: [], warning: `${variable} must map board slugs to employer names.` };
 
-  return Object.entries(parsed.data).map(([boardToken, companyName]) => {
-    const slug = source === "lever" ? boardToken.replace(/^eu\//, "") : boardToken;
-    if (!boardSlug.test(slug)) throw new Error(`${variable} contains an invalid board slug.`);
-    return { source, boardToken, companyName, label: sourceLabels[source] };
-  });
+  const entries = Object.entries(parsed.data);
+  if (entries.some(([token]) => !boardSlug.test(source === "lever" ? token.replace(/^eu\//, "") : token))) {
+    return { boards: [], warning: `${variable} contains an invalid board slug.` };
+  }
+
+  return { boards: entries.map(([boardToken, companyName]) => ({
+    source, boardToken, companyName, label: sourceLabels[source],
+  })) };
 }
 
 const leverJobs = z.array(z.object({
