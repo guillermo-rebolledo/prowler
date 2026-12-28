@@ -132,7 +132,8 @@ function splitTitles(html: string) {
 function isGeneralApplication(url: string) {
   const { pathname, hostname, hash, search } = new URL(url);
   return !hash && !search && (/^\/(?:careers|jobs)\/?$/i.test(pathname)
-    || (/^(?:jobs\.(?:ashbyhq|lever)\.com|(?:job-boards|boards)\.greenhouse\.io)$/.test(hostname) && /^\/[^/]+\/?$/.test(pathname)));
+    || (/^(?:jobs\.(?:ashbyhq\.com|(?:eu\.)?lever\.co)|(?:job-boards|boards)\.(?:eu\.)?greenhouse\.io)$/.test(hostname)
+      && /^\/[^/]+\/?$/.test(pathname)));
 }
 
 function roleListingLinks(html: string, title: string) {

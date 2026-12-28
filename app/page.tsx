@@ -1,18 +1,19 @@
-import { Bookmark, ChevronDown, ChevronRight, CircleSlash, Clock3, Inbox, ListFilter, Timer, X } from "lucide-react";
+import { Bookmark, Check, ChevronDown, ChevronRight, CircleSlash, Clock3, Inbox, ListFilter, Timer, X } from "lucide-react";
 import Link from "next/link";
 import type { ReactNode } from "react";
 import { connection } from "next/server";
 import { z } from "zod";
 import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
 import { Card, CardContent, CardFooter, CardHeader, CardTitle } from "@/components/ui/card";
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty";
 import { cn } from "@/lib/utils";
 import { getFitAssessments, getMatchingContext, getOpportunity, getScoutingStatus, lastSuccessfulFetches, listOpportunities, listSourceResults, type ReviewDecision, type ScoutingSourceResult } from "../lib/db";
+import { sourceLabels } from "../lib/employer-boards";
 import { matchingInput, type FitAssessment, type FitRating } from "../lib/fit";
 import { configuredScoutingSources } from "../lib/start-scouting";
 import { criterionLabels } from "../lib/preferences";
-import { isScreenedOut, screen, type CriterionResult } from "../lib/screening";
+import { isScreenedOut, screen, visaSponsorshipEvidence, type CriterionResult } from "../lib/screening";
 import { DecisionFeedback } from "./action-feedback";
 import { review } from "./actions";
 import { Dashboard } from "./dashboard";
@@ -160,11 +161,15 @@ function sourceOutcome(run: ScoutingSourceResult) {
 
 export default async function Home({ searchParams }: PageProps<"/">) {
   await connection();
-  const { view, opportunity } = await searchParams;
+  const { view, opportunity, visa } = await searchParams;
   const activeView = views.find(({ value }) => value === view) ?? views[0];
+  const sponsorshipOnly = visa === "sponsored";
+  const shareableVisa = sponsorshipOnly ? visa : undefined;
+  const closeUrl = sponsorshipOnly
+    ? `${activeView.href}${activeView.value ? "&" : "?"}visa=sponsored`
+    : activeView.href;
   const selected = z.uuid().safeParse(opportunity);
   const sources = configuredScoutingSources();
-  const board = sources.find(({ source }) => source === "greenhouse");
 
   // A terminal run must be followed by reads that can see its committed posting changes.
   const { active: activeRun, cooldownUntil } = await getScoutingStatus();
@@ -184,6 +189,7 @@ export default async function Home({ searchParams }: PageProps<"/">) {
   const assessments = await getFitAssessments(assessmentKeys);
 
   const opportunities = listed.filter((item) => {
+    if (sponsorshipOnly && !visaSponsorshipEvidence(item.description_html)) return false;
     if (activeView.decision !== null) return true;
     if (item.availability === "closed") return false;
     const screened = isScreenedOut(results.get(item.id) ?? []);
@@ -202,6 +208,7 @@ export default async function Home({ searchParams }: PageProps<"/">) {
 
   const detailAssessment = detail && assessments.get(detail.id);
   const criteriaResults = detail ? results.get(detail.id) ?? [] : [];
+  const sponsorshipQuote = detail && visaSponsorshipEvidence(detail.description_html);
 
   const awaitingReassessment = Boolean(process.env.OPENAI_API_KEY) && assessmentKeys.some(({ id }) =>
     postings.get(id)?.availability !== "closed" && !assessments.has(id));
@@ -221,7 +228,7 @@ export default async function Home({ searchParams }: PageProps<"/">) {
                 return (
                   <Link
                     key={href}
-                    href={href}
+                    href={sponsorshipOnly ? `${href}${href === "/" ? "?" : "&"}visa=sponsored` : href}
                     id={active ? activeViewLinkId : undefined}
                     aria-current={active ? "page" : undefined}
                     className="flex min-h-11 items-center justify-center gap-1.5 rounded-lg px-1.5 text-center text-[13px]/4 font-medium text-muted-foreground hover:bg-muted hover:text-foreground aria-[current=page]:bg-secondary aria-[current=page]:font-semibold aria-[current=page]:text-primary sm:px-2.5"
@@ -234,18 +241,27 @@ export default async function Home({ searchParams }: PageProps<"/">) {
             </nav>
 
             <Card className="gap-0 py-0">
-              <div className="flex items-center justify-between gap-3 border-b px-4 py-4 sm:px-5">
+              <div className="flex flex-wrap items-center gap-3 border-b px-4 py-4 sm:px-5">
                 <h2 className="text-base font-semibold">{activeView.label}</h2>
-                <span className="shrink-0 text-sm tabular-nums text-muted-foreground">
+                <span className="mr-auto shrink-0 text-sm tabular-nums text-muted-foreground">
                   {opportunities.length} {opportunities.length === 1 ? "role" : "roles"}
                 </span>
+                <Link
+                  href={{ pathname: "/", query: { view: activeView.value ?? undefined, visa: sponsorshipOnly ? undefined : "sponsored" } }}
+                  scroll={false}
+                  className={buttonVariants({ variant: sponsorshipOnly ? "secondary" : "outline" })}
+                  aria-label={sponsorshipOnly ? "Visa sponsorship only, clear visa sponsorship filter" : undefined}
+                >
+                  {sponsorshipOnly && <Check aria-hidden />}
+                  Visa sponsorship only
+                </Link>
               </div>
               {opportunities.length === 0 ? (
                 <Empty className="min-h-64">
                   <EmptyMedia variant="icon"><activeView.icon aria-hidden /></EmptyMedia>
                   <EmptyHeader>
-                    <EmptyTitle>{activeView.empty}</EmptyTitle>
-                    {activeView.value === null && context.approvedFacts.length === 0 && (
+                    <EmptyTitle>{sponsorshipOnly ? "No roles explicitly offer visa sponsorship in this view." : activeView.empty}</EmptyTitle>
+                    {!sponsorshipOnly && activeView.value === null && context.approvedFacts.length === 0 && (
                       <EmptyDescription>
                         <Link href="/profile" className="font-medium text-primary">Approve your Candidate Profile</Link> to start getting fit assessments.
                       </EmptyDescription>
@@ -261,7 +277,7 @@ export default async function Home({ searchParams }: PageProps<"/">) {
                           <Link
                             id={opportunityLinkId(item.id)}
                             className="after:absolute after:inset-0 focus-visible:outline-none focus-visible:after:outline-2 focus-visible:after:outline-ring focus-visible:after:-outline-offset-2"
-                            href={{ pathname: "/", query: { view: activeView.value ?? undefined, opportunity: item.id } }}
+                            href={{ pathname: "/", query: { view: activeView.value ?? undefined, visa: shareableVisa, opportunity: item.id } }}
                             scroll={false}
                           >
                             {item.title}
@@ -301,13 +317,13 @@ export default async function Home({ searchParams }: PageProps<"/">) {
                   {sources.map(({ label, source, boardToken }) => {
                     const checkedAt = lastFetches.find((row) => row.source === source && row.board_token === boardToken)?.checked_at;
                     return (
-                      <div key={source}>
+                      <div key={`${source}:${boardToken}`}>
                         <dt className="font-medium wrap-anywhere">
                           {label}
                           <span className="sr-only"> last successful fetch</span>
                         </dt>
                         <dd className="text-xs/5 text-muted-foreground">
-                          {source === "greenhouse" && <span className="block">{boardToken}</span>}
+                          {source !== "hacker-news" && <span className="block">{boardToken}</span>}
                           {checkedAt ? <time dateTime={checkedAt.toISOString()}>{dateFormat.format(checkedAt)} UTC</time> : "No successful fetch yet."}
                         </dd>
                       </div>
@@ -330,7 +346,8 @@ export default async function Home({ searchParams }: PageProps<"/">) {
                           <li key={run.id} className="flex flex-col gap-1 py-2.5 wrap-anywhere">
                             <div className="text-xs/5 text-muted-foreground">
                               <p>
-                                {run.source === "greenhouse" ? `Greenhouse · ${run.board_token}` : "Hacker News"}
+                                {sourceLabels[run.source]}
+                                {run.source !== "hacker-news" && ` · ${run.board_token}`}
                                 {run.trigger && ` · ${run.trigger === "scheduled" ? "Scheduled" : "Manual"}`}
                               </p>
                               <time dateTime={run.requested_at.toISOString()}>{dateFormat.format(run.requested_at)} UTC</time>
@@ -353,7 +370,7 @@ export default async function Home({ searchParams }: PageProps<"/">) {
       {detail && (
         <Drawer
           key={detail.id}
-          closeUrl={activeView.href}
+          closeUrl={closeUrl}
           returnFocusId={opportunityLinkId(detail.id)}
           fallbackFocusId={activeViewLinkId}
           footer={
@@ -385,7 +402,7 @@ export default async function Home({ searchParams }: PageProps<"/">) {
             <AvailabilityBadge availability={detail.availability} />
           </div>
           <div className="my-5 flex flex-wrap gap-x-5 gap-y-2 text-primary underline underline-offset-4">
-            {detail.source === "greenhouse" && (
+            {detail.source !== "hacker-news" && (
               <a href={detail.source_url} target="_blank" rel="noreferrer">Original listing</a>
             )}
             {detail.hacker_news_urls.map((url, index) => (
@@ -397,6 +414,12 @@ export default async function Home({ searchParams }: PageProps<"/">) {
               <a href={detail.company_website} target="_blank" rel="noreferrer">Company website</a>
             )}
           </div>
+          {sponsorshipQuote && (
+            <section className="mt-6 border-t pt-4" aria-labelledby="sponsorship-title">
+              <h3 id="sponsorship-title" className="text-base font-semibold">Visa sponsorship</h3>
+              <blockquote className="mt-2 border-s-2 ps-3 text-sm text-muted-foreground wrap-anywhere">{sponsorshipQuote}</blockquote>
+            </section>
+          )}
           {detailAssessment && <FitEvidence assessment={detailAssessment} />}
           <section className="mt-6 border-t pt-4" aria-labelledby="description-title">
             <h3 id="description-title" className="text-base font-semibold">Job description</h3>

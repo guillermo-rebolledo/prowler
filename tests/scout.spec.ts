@@ -568,6 +568,67 @@ test("scheduled delivery can run during manual cooldown and retries only the fai
   expect((await deliver()).ok()).toBe(true);
   await page.reload();
   await openSourceResults(page);
-  await expect(scheduled).toHaveCount(2);
+  await expect(scheduled).toHaveCount(5);
   expect(await attempts()).toEqual(result);
+});
+
+test("scouts configured employer boards and filters for explicit visa sponsorship", async ({ page, request }) => {
+  test.setTimeout(60_000);
+  const fixture = "http://127.0.0.1:3147";
+  const job = (name: string) => page.getByRole("link", { name, exact: true });
+  const product = job("Startup Product Engineer");
+  const design = job("Startup Design Engineer");
+  const infrastructure = job("Startup Infrastructure Engineer");
+  const drawer = page.getByRole("dialog");
+  const showView = (name: string) => page.getByRole("navigation", { name: "Opportunity views" })
+    .getByRole("link", { name, exact: true }).click();
+
+  await request.post(`${fixture}/employer-boards`);
+  await page.goto("/?view=pending");
+  await expireCooldown(page);
+  await scoutButton(page).click();
+  await expect(page.getByText("Scout now available at")).toBeVisible({ timeout: 25_000 });
+  await expect(product).toBeVisible();
+  await expect(design).toBeVisible();
+  await expect(infrastructure).toBeVisible();
+  await expect(job("Unlisted Startup Engineer")).toHaveCount(0);
+  await openSourceResults(page);
+  const runs = page.getByRole("region", { name: "Recent source results" }).getByRole("listitem");
+  for (const board of ["Lever · first", "Lever · second", "Ashby · third"]) {
+    await expect(runs.filter({ hasText: board }).first()).toContainText("Succeeded · 1 posting");
+  }
+
+  await infrastructure.click();
+  await expect(drawer.getByRole("link", { name: "Original listing" })).toHaveAttribute("href", "https://jobs.ashbyhq.com/third/infrastructure");
+  await expect(drawer.locator("script")).toHaveCount(0);
+  await drawer.getByRole("button", { name: "Save opportunity" }).click();
+  await expect(drawer.getByRole("status")).toHaveText("Saved");
+  await page.keyboard.press("Escape");
+
+  await page.getByRole("link", { name: "Visa sponsorship only" }).click();
+  await expect(product).toBeVisible();
+  await expect(design).toHaveCount(0);
+  await product.click();
+  await expect(drawer.getByRole("link", { name: "Hacker News", exact: true }))
+    .toHaveAttribute("href", "https://news.ycombinator.com/item?id=7021");
+  await expect(drawer.getByRole("region", { name: "Visa sponsorship" })
+    .getByText("We offer visa sponsorship.", { exact: true })).toBeVisible();
+  await drawer.getByRole("button", { name: "Save opportunity" }).click();
+  await expect(drawer.getByRole("status")).toHaveText("Saved");
+  await page.keyboard.press("Escape");
+  await expect(page).toHaveURL(/visa=sponsored/);
+  await showView("Saved");
+  await expect(product).toBeVisible();
+  await expect(infrastructure).toHaveCount(0);
+  await page.getByRole("link", { name: "Clear visa sponsorship filter" }).click();
+  await expect(infrastructure).toBeVisible();
+
+  await request.post(`${fixture}/employer-boards-updated`);
+  await expireCooldown(page);
+  await scoutButton(page).click();
+  await expect(page.getByText("Scout now available at")).toBeVisible({ timeout: 25_000 });
+  await expect(product.locator("xpath=ancestor::li")).toContainText("Closed");
+  await expect(infrastructure.locator("xpath=ancestor::li")).toContainText("Needs verification");
+  await showView("Awaiting assessment");
+  await expect(design).toBeVisible();
 });

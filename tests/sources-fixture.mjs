@@ -3,6 +3,7 @@ import { createServer } from "node:http";
 const states = new Set(["updated", "failure", "incomplete", "closed", "reopened", "stale", "screening"]);
 for (const state of ["matching", "matching-updated", "matching-rate-limited", "matching-budget-limited"]) states.add(state);
 for (const state of ["hn-first", "hn-second", "hn-both", "hn-edited"]) states.add(state);
+for (const state of ["employer-boards", "employer-boards-updated"]) states.add(state);
 let state = "initial";
 let matchingCalls = [];
 const evidence = "Build observability dashboards for distributed systems.";
@@ -46,6 +47,7 @@ const hiringComments = {
   7019: `Fixture Studio | Design Engineer, Design Engineer | Remote
     <p>Design Engineer: <a href="https://job-boards.greenhouse.io/fixture/jobs/715">Apply here</a> to design mobile screens.
     <p>Design Engineer: <a href="https://job-boards.greenhouse.io/fixture/jobs/716">Apply here</a> to design enterprise workflows.`,
+  7021: `Lever Startup | Hacker News Startup Engineer | Remote<p>Apply at <a href="https://jobs.lever.co/first/c3b5782b-32dd-424a-8bfe-ff1e4861de1a/apply?lever-source=hn">Lever</a>.`,
 };
 
 const screeningJobs = [
@@ -124,6 +126,45 @@ createServer(async (request, response) => {
     return;
   }
 
+  const lever = /^\/v0\/postings\/(first|second)\?mode=json&limit=100&skip=0$/.exec(request.url);
+  if (lever) {
+    const slug = lever[1];
+    const first = slug === "first";
+    const active = state === "employer-boards" || (!first && state === "employer-boards-updated");
+    response.end(JSON.stringify(active ? [{
+      id: "engineer",
+      text: first ? "Startup Product Engineer" : "Startup Design Engineer",
+      hostedUrl: `https://jobs.lever.co/${slug}/c3b5782b-32dd-424a-8bfe-ff1e4861de1a`,
+      categories: { location: "Remote - Mexico" },
+      description: "<p>Own the product from discovery to launch.</p>",
+      lists: [{
+        text: "Benefits",
+        content: first ? "<li>We offer visa sponsorship.</li>" : "<li>Visa sponsorship is not available.</li>",
+      }],
+    }] : []));
+    return;
+  }
+  if (request.url === "/posting-api/job-board/third") {
+    if (state === "employer-boards-updated") {
+      response.writeHead(404).end("{}");
+      return;
+    }
+    response.end(JSON.stringify({ jobs: state === "employer-boards" ? [{
+      title: "Startup Infrastructure Engineer",
+      location: "Remote - Mexico",
+      jobUrl: "https://jobs.ashbyhq.com/third/infrastructure",
+      descriptionHtml: "<p>Build developer infrastructure.</p><script>alert('remove')</script>",
+      isListed: true,
+    }, {
+      title: "Unlisted Startup Engineer",
+      location: "Remote - Mexico",
+      jobUrl: "https://jobs.ashbyhq.com/third/unlisted",
+      descriptionHtml: "<p>Visa sponsorship is available.</p>",
+      isListed: false,
+    }] : [] }));
+    return;
+  }
+
   if (request.url === "/v0/user/whoishiring.json") {
     hackerNewsFetches++;
     if (state === "hn-second") {
@@ -138,7 +179,7 @@ createServer(async (request, response) => {
   if (hnId) {
     const items = {
       7001: { title: "Ask HN: Who is hiring? (December 2026)", kids: ["hn-both", "hn-edited"].includes(state) ? [7011, 7012, 7013, 7014, 7016, 7017, 7018, 7019, 7020]
-        : state === "hn-first" ? [7011, 7014, 7016] : [] },
+        : state === "hn-first" ? [7011, 7014, 7016] : state === "employer-boards" ? [7021] : [] },
       7002: { title: "Ask HN: Who wants to be hired? (December 2026)", kids: [7015] },
     };
     const story = items[hnId];

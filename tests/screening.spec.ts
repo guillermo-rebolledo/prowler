@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 import type { SearchPreferences } from "../lib/preferences";
-import { screen, type Verdict } from "../lib/screening";
+import { screen, visaSponsorshipEvidence, type Verdict } from "../lib/screening";
 
 type Case = [verdict: Verdict, posting: { title?: string; location?: string; text?: string }];
 
@@ -10,6 +10,31 @@ function check(preferences: SearchPreferences, cases: Case[]) {
     expect.soft(results.map((result) => result.verdict), JSON.stringify({ title, location, text })).toEqual([verdict]);
   }
 }
+
+test("visa evidence requires an affirmative statement in the posting", () => {
+  for (const sentence of [
+    "We offer visa sponsorship.",
+    "H-1B sponsorship is available for this position.",
+    "VISA: YES",
+    "We can sponsor work visas.",
+  ]) {
+    expect(visaSponsorshipEvidence(`<p>${sentence}</p>`)).toBe(sentence);
+  }
+  for (const sentence of [
+    "Relocation assistance is available.",
+    "Do you need visa sponsorship now or in the future?",
+    "Will we offer visa sponsorship?",
+    "Ask the recruiter whether visa sponsorship is available.",
+    "We offer visa sponsorship for select positions.",
+    "We may offer visa sponsorship on a case-by-case basis.",
+    "Visa sponsorship is not available.",
+    "We do not offer visa sponsorship.",
+    "No visa sponsorship is available.",
+    "We offer visa sponsorship.</p><p>We cannot sponsor visas for this role.",
+  ]) {
+    expect(visaSponsorshipEvidence(`<p>${sentence}</p>`)).toBeUndefined();
+  }
+});
 
 test("location conflicts need an explicit country restriction", () => {
   check({ location: { importance: "required", value: "MX" } }, [
